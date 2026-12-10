@@ -13,6 +13,17 @@ const policy = [
   "form-action 'self'",
 ].join("; ");
 
+// The admin workspace reads and uploads directly to R2 with presigned URLs.
+function r2Origins() {
+  const { R2_ENDPOINT, R2_ACCOUNT_ID, R2_BUCKET_NAME } = process.env;
+  const endpoint = R2_ENDPOINT?.trim() || (R2_ACCOUNT_ID ? `https://${R2_ACCOUNT_ID.trim()}.r2.cloudflarestorage.com` : "");
+  if (!endpoint) return "";
+  const { protocol, host } = new URL(endpoint);
+  // The S3 client uses virtual-hosted URLs, and falls back to path-style for bucket names with dots.
+  return [`${protocol}//${host}`, R2_BUCKET_NAME ? `${protocol}//${R2_BUCKET_NAME.trim()}.${host}` : ""].filter(Boolean).join(" ");
+}
+const adminPolicy = policy.replace(/connect-src ([^;]+)/, (directive) => `${directive} ${r2Origins()}`.trimEnd());
+
 const config: NextConfig = {
   poweredByHeader: false,
   async redirects() {
@@ -44,7 +55,7 @@ const config: NextConfig = {
           // Excalidraw registers a pinned CDN fallback alongside the local font files.
           {
             key: "Content-Security-Policy",
-            value: `${policy}; font-src 'self' https://esm.sh/@excalidraw/excalidraw@0.18.1/dist/prod/fonts/`,
+            value: `${adminPolicy}; font-src 'self' https://esm.sh/@excalidraw/excalidraw@0.18.1/dist/prod/fonts/`,
           },
         ],
       }

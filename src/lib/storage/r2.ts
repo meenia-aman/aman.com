@@ -71,16 +71,30 @@ export async function headObject(key: string): Promise<{ byteSize: number; conte
   }
 }
 
-export async function presignPut(key: string, contentType: string, expiresIn = 300): Promise<string> {
-  const { client, bucket } = r2();
-  return getSignedUrl(client, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), { expiresIn });
+/** Headers the uploader must send with a URL from `presignPut`. */
+export function presignedPutHeaders(contentType: string) {
+  return { "Content-Type": contentType, "If-None-Match": "*" };
 }
 
-type PresignGetOptions = { signingDate?: Date; cacheControl?: string };
-
-export async function presignGet(key: string, expiresIn = 120, { signingDate, cacheControl }: PresignGetOptions = {}): Promise<string> {
+/**
+ * Signs a create-only PUT for exactly `byteSize` bytes of `contentType`. R2 rejects uploads whose
+ * Content-Length or Content-Type differ from the signed values, and `If-None-Match: *` stops a
+ * replayed URL from overwriting the object once it exists.
+ */
+export async function presignPut(key: string, contentType: string, expiresIn = 120, byteSize?: number): Promise<string> {
   const { client, bucket } = r2();
-  const command = new GetObjectCommand({ Bucket: bucket, Key: key, ResponseCacheControl: cacheControl });
+  const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, ContentLength: byteSize, IfNoneMatch: "*" });
+  const signableHeaders = new Set(["content-type", "if-none-match", ...(byteSize === undefined ? [] : ["content-length"])]);
+  return getSignedUrl(client, command, { expiresIn, signableHeaders });
+}
+
+type PresignGetOptions = { signingDate?: Date; cacheControl?: string; contentDisposition?: string };
+
+export async function presignGet(key: string, expiresIn = 120, { signingDate, cacheControl, contentDisposition }: PresignGetOptions = {}): Promise<string> {
+  const { client, bucket } = r2();
+  const command = new GetObjectCommand({
+    Bucket: bucket, Key: key, ResponseCacheControl: cacheControl, ResponseContentDisposition: contentDisposition,
+  });
   return getSignedUrl(client, command, { expiresIn, signingDate });
 }
 

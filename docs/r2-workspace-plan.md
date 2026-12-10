@@ -24,19 +24,33 @@ R2_ENDPOINT=             # optional, defaults to https://<R2_ACCOUNT_ID>.r2.clou
 
 `npm run r2:check` verifies credentials, signed URLs, that unsigned reads are refused, and the CORS policy for `SITE_URL`.
 
+Bucket CORS policy:
+
+```json
+[{
+  "AllowedOrigins": ["http://localhost:3000"],
+  "AllowedMethods": ["GET", "PUT", "HEAD"],
+  "AllowedHeaders": ["Content-Type", "Content-Length", "If-None-Match"],
+  "ExposeHeaders": ["ETag"],
+  "MaxAgeSeconds": 3600
+}]
+```
+
+`npm run r2:cleanup` deletes due objects from `r2_cleanup_queue`. Requests also drain the queue after they respond, but abandoned uploads only become due after a day, so run this on a schedule (for example daily) in production.
+
 ## Key layout
 
 | Key | Content | Phase |
 | --- | --- | --- |
 | `media/<entryId>/<mediaId>/image.webp` | Processed entry image or diagram raster | 1 |
 | `media/<entryId>/<mediaId>/scene.excalidraw` | Editable Excalidraw source for an entry figure | 1 |
-| `workspace/notes/<itemId>/<revisionId>.blocks.json` | Note block tree | 4 |
-| `workspace/canvases/<itemId>/<revisionId>.excalidraw` | Standalone canvas scene | 3 |
-| `workspace/canvases/<itemId>/<revisionId>.webp` | Canvas thumbnail | 3 |
-| `workspace/files/<itemId>/<fileId>` | Uploaded file; the display name lives in Postgres | 3 |
+| `workspace/notes/<itemId>/<revisionId>.blocks.json` | Note block tree | 2 |
+| `workspace/canvases/<itemId>/<revisionId>.excalidraw` | Standalone canvas scene | 2 |
+| `workspace/canvases/<itemId>/<revisionId>.preview` | Canvas thumbnail (WebP or PNG) | 2 |
+| `workspace/files/<itemId>/<revisionId>` | Uploaded file; the display name lives in Postgres | 2 |
 | `workspace/excalidraw-assets/<sha256>` | Deduplicated image pasted into a canvas | 3 |
 
-## Phase 1: entry media on R2 (this change)
+## Phase 1: entry media on R2 (done)
 
 Goal: new uploads stop writing image and scene bytes to Postgres, existing rows move to R2, and nothing visible changes for readers.
 
@@ -53,15 +67,55 @@ Goal: new uploads stop writing image and scene bytes to Postgres, existing rows 
 
 ## Phase 2: workspace schema, repositories, and API
 
-Tables:
+Goal: a complete admin-only API for folders, notes, canvases, and files, with no UI yet.
 
-- `workspace_folders`: `id`, `parent_id` (self FK, cascade), `name`, `sort_order`, `archived_at`, timestamps. Sibling names are unique, case-insensitive, among non-archived folders. Moves run a recursive CTE check that rejects cycles.
-- `workspace_items`: `id`, `folder_id`, `kind` (`note | canvas | file`), `title`, `content_key`, `preview_key`, `mime_type`, `byte_size`, `tags`, `search_text`, `pinned`, `published_entry_id` (FK to `entries`, set null), `sort_order`, `version`, `archived_at`, timestamps. GIN index on title, search text, and tags.
-- `workspace_item_refs`: `source_item_id`, `target_item_id`, `target_block_id`, `ref_type` (`embed_note | embed_block | embed_canvas | link`) for backlinks.
+Tables (migration `0009`):
 
-API under `/api/admin/workspace/*`, all behind `authorizeAdminRead` and `authorizeAdminWrite`: tree, folder create, rename, move, and archive; item create, read (returns a signed GET URL), save with optimistic `version`, archive, restore, and purge; search; backlinks. `POST /api/admin/storage/presign` signs direct uploads with per-purpose size limits (block JSON 5 MB, scenes 15 MB, files 25 MB). Commit endpoints call `HeadObject` before writing Postgres.
+- `workspace_folders`: nested through `parent_id`. Sibling names are unique, case-insensitive, among non-archived folders. Moves are checked for cycles under an advisory lock.
+- `workspace_items`: `kind` is `note`, `canvas`, or `file`. Holds the title, R2 `content_key` and `preview_key`, size, MIME type, tags, `search_text`, `pinned`, and an optimistic `version`. Purging a folder deletes its items explicitly, never by cascade, so their R2 keys are always queued.
+- `workspace_item_refs`: which item embeds or links which item or block, for backlinks.
 
-This phase adds the R2 origin to `connect-src` in the `/admin/:path*` CSP, because the browser starts uploading directly to R2.
+Archiving moves a folder or item to the trash and hides everything under it. Restoring an item or folder whose parent is gone moves it to the root. Permanent deletion only works from the trash.
+
+### Upload flow
+
+1. `POST /api/admin/storage/presign` with `{ itemId, purpose, contentType, byteSize }`. The server checks the item kind and the per-purpose type and size limits, records the key as a pending upload, and returns a PUT URL signed for that exact size and type. R2 rejects anything else.
+2. The browser PUTs the bytes straight to R2 with `If-None-Match: *`. The URL is create-only and expires after 2 minutes, so a replayed request cannot overwrite a saved revision.
+3. `PATCH /api/admin/workspace/items/[id]` with `{ version, content: { key, searchText, refs } }` or `previewKey`. The server checks the key belongs to this item, confirms the object with `HeadObject`, claims the pending upload, and queues the replaced revision for deletion.
+
+Uploads that are never committed are deleted after 24 hours. A commit claims all of its uploads or none of them, and never claims a key that a cleanup run has already tried to delete.
+
+| Purpose | Item kind | Types | Limit |
+| --- | --- | --- | --- |
+| `note-content` | note | `application/json` | 5 MB |
+| `canvas-scene` | canvas | Excalidraw JSON | 15 MB |
+| `canvas-preview` | canvas | WebP, PNG | 5 MB |
+| `file` | file | any | 25 MB |
+
+### Routes
+
+All routes require an admin session. Writes also require a same-origin request.
+
+| Route | Does |
+| --- | --- |
+| `GET /api/admin/workspace/tree` | Live folders and items |
+| `GET /api/admin/workspace/trash` | Top-level archived folders and items |
+| `GET /api/admin/workspace/search?q=` | Prefix search over title, text, and tags; recent items when empty |
+| `POST /api/admin/workspace/folders` | Create a folder |
+| `PATCH /api/admin/workspace/folders/[id]` | Rename, move, reorder, archive, or restore |
+| `DELETE /api/admin/workspace/folders/[id]` | Permanently delete an archived folder and its contents |
+| `POST /api/admin/workspace/items` | Create a note, canvas, or file |
+| `GET /api/admin/workspace/items/[id]` | Metadata plus 2-minute signed content and preview URLs |
+| `PATCH /api/admin/workspace/items/[id]` | Edit metadata, move, archive, restore, or commit uploads |
+| `DELETE /api/admin/workspace/items/[id]?version=` | Permanently delete an archived item |
+| `GET /api/admin/workspace/items/[id]/backlinks` | Live items that reference this one |
+| `POST /api/admin/storage/presign` | Sign a direct upload |
+
+Files that browsers could execute are served from R2 with `Content-Disposition: attachment`. PDFs, common images, and plain text open inline. R2 keys never reach the browser.
+
+This phase adds the R2 origin to `connect-src` in the `/admin/:path*` CSP only.
+
+Not in this phase: the server still trusts the client for a note's `searchText` and `refs`. Phase 4 derives them from the block document.
 
 ## Phase 3: workspace shell and standalone Excalidraw
 

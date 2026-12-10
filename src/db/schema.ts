@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, customType, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, customType, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { kinds, statuses, visuals, type ContentLink, type Profile } from "../lib/content-model";
+import { workspaceItemKinds, workspaceRefTypes } from "../lib/workspace";
 
 export const kind = pgEnum("content_kind", kinds);
 export const status = pgEnum("content_status", statuses);
@@ -112,4 +113,61 @@ export const workExperience = pgTable("work_experience", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   check("work_experience_slug_format", sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+]);
+
+export const workspaceItemKind = pgEnum("workspace_item_kind", workspaceItemKinds);
+export const workspaceRefType = pgEnum("workspace_ref_type", workspaceRefTypes);
+
+export const workspaceFolders = pgTable("workspace_folders", {
+  id: uuid().defaultRandom().primaryKey(),
+  parentId: uuid("parent_id"),
+  name: text().notNull(),
+  sortOrder: integer("sort_order").notNull().default(100),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  foreignKey({ columns: [table.parentId], foreignColumns: [table.id], name: "workspace_folders_parent_fk" }).onDelete("cascade"),
+  uniqueIndex("workspace_folders_sibling_name").on(
+    sql`coalesce(${table.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`, sql`lower(${table.name})`,
+  ).where(sql`${table.archivedAt} is null`),
+  check("workspace_folders_not_own_parent", sql`${table.parentId} is distinct from ${table.id}`),
+]);
+
+export const workspaceItems = pgTable("workspace_items", {
+  id: uuid().defaultRandom().primaryKey(),
+  // Restrict: purging a folder must delete its items explicitly so their R2 keys are queued.
+  folderId: uuid("folder_id").references(() => workspaceFolders.id, { onDelete: "restrict" }),
+  kind: workspaceItemKind().notNull(),
+  title: text().notNull(),
+  contentKey: text("content_key"),
+  previewKey: text("preview_key"),
+  fileName: text("file_name"),
+  mimeType: text("mime_type"),
+  byteSize: integer("byte_size").notNull().default(0),
+  tags: text().array().notNull().default(sql`'{}'::text[]`),
+  searchText: text("search_text").notNull().default(""),
+  pinned: boolean().notNull().default(false),
+  publishedEntryId: uuid("published_entry_id").references(() => entries.id, { onDelete: "set null" }),
+  sortOrder: integer("sort_order").notNull().default(100),
+  version: integer().notNull().default(1),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("workspace_items_folder").on(table.folderId, table.sortOrder),
+  index("workspace_items_recent").on(table.updatedAt),
+  index("workspace_items_search").using("gin", sql`to_tsvector('simple', ${table.title} || ' ' || ${table.searchText})`),
+  index("workspace_items_tags").using("gin", table.tags),
+]);
+
+export const workspaceItemRefs = pgTable("workspace_item_refs", {
+  id: uuid().defaultRandom().primaryKey(),
+  sourceItemId: uuid("source_item_id").notNull().references(() => workspaceItems.id, { onDelete: "cascade" }),
+  targetItemId: uuid("target_item_id").notNull().references(() => workspaceItems.id, { onDelete: "cascade" }),
+  targetBlockId: text("target_block_id"),
+  refType: workspaceRefType("ref_type").notNull(),
+}, (table) => [
+  unique("workspace_item_refs_unique").on(table.sourceItemId, table.targetItemId, table.targetBlockId, table.refType).nullsNotDistinct(),
+  index("workspace_item_refs_target").on(table.targetItemId),
 ]);

@@ -9,3 +9,16 @@ export function mediaImageKey(entryId: string, mediaId: string) {
 export function mediaSceneKey(entryId: string, mediaId: string) {
   return `media/${entryId}/${mediaId}/scene.excalidraw`;
 }
+
+const workspaceDirs = { note: "notes", canvas: "canvases", file: "files" } as const;
+
+/** Each upload gets a fresh revision id so a saved key never changes content. */
+export function workspaceObjectKey(kind: keyof typeof workspaceDirs, itemId: string, revisionId: string, field: "content" | "preview") {
+  const base = `workspace/${workspaceDirs[kind]}/${itemId}/${revisionId}`;
+  if (field === "preview") return `${base}.preview`;
+  return kind === "note" ? `${base}.blocks.json` : kind === "canvas" ? `${base}.excalidraw` : base;
+}
+
+export function workspaceItemPrefix(kind: keyof typeof workspaceDirs, itemId: string) {
+  return `workspace/${workspaceDirs[kind]}/${itemId}/`;
+}

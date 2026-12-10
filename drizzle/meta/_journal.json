@@ -64,6 +64,13 @@
       "when": 1796934954890,
       "tag": "0008_r2_media",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796935811449,
+      "tag": "0009_workspace",
+      "breakpoints": true
     }
   ]
 }

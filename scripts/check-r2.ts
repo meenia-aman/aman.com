@@ -30,23 +30,25 @@ async function check() {
     step(`unsigned request refused (${unsigned.status}), bucket is private`);
 
     const putKey = `${key}.presigned`;
-    const signedPut = await fetch(await r2.presignPut(putKey, "text/plain", 60), {
-      method: "PUT", headers: { "Content-Type": "text/plain" }, body,
-    });
+    const putUrl = await r2.presignPut(putKey, "text/plain", 60, Buffer.byteLength(body));
+    const signedPut = await fetch(putUrl, { method: "PUT", headers: r2.presignedPutHeaders("text/plain"), body });
     if (!signedPut.ok) throw new Error(`presignPut upload failed: ${signedPut.status}`);
-    step("presignPut (signed upload)");
+    const replay = await fetch(putUrl, { method: "PUT", headers: r2.presignedPutHeaders("text/plain"), body });
+    if (replay.status !== 412) throw new Error(`presigned PUT replay was not rejected: ${replay.status}`);
+    step("presignPut (signed create-only upload; replay rejected with 412)");
 
     const origin = new URL(process.env.SITE_URL || "http://localhost:3000").origin;
     for (const method of ["PUT", "GET"]) {
       const url = method === "PUT" ? await r2.presignPut(putKey, "text/plain", 60) : await r2.presignGet(key, 60);
+      const requestHeaders = method === "PUT" ? "content-type,if-none-match" : "content-type";
       const preflight = await fetch(url, {
         method: "OPTIONS",
-        headers: { Origin: origin, "Access-Control-Request-Method": method, "Access-Control-Request-Headers": "content-type" },
+        headers: { Origin: origin, "Access-Control-Request-Method": method, "Access-Control-Request-Headers": requestHeaders },
       });
       const allowOrigin = preflight.headers.get("access-control-allow-origin");
       const allowMethods = preflight.headers.get("access-control-allow-methods") ?? "";
       if (!preflight.ok || (allowOrigin !== origin && allowOrigin !== "*") || !allowMethods.includes(method)) {
-        throw new Error(`CORS preflight for ${method} from ${origin} rejected (status ${preflight.status}, allow-origin=${allowOrigin}, allow-methods=${allowMethods})`);
+        throw new Error(`CORS preflight for ${method} (${requestHeaders}) from ${origin} rejected (status ${preflight.status}, allow-origin=${allowOrigin}, allow-methods=${allowMethods}). Add If-None-Match to the bucket CORS AllowedHeaders.`);
       }
     }
     const corsGet = await fetch(await r2.presignGet(key, 60), { headers: { Origin: origin } });
