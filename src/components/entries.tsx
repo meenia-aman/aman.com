@@ -41,12 +41,26 @@ export function VideoAnalyzerPreview() {
   );
 }
 
-function ProjectCard({ entry }: { entry: EntrySummary }) {
+function ProjectCard({ entry, peek = false }: { entry: EntrySummary; peek?: boolean }) {
   const href = entryPath(entry);
   const preview = projectPreviews.get(entry.slug);
   const Icon = projectIcons[entry.visual];
   return (
     <article className="project-preview-card">
+      {peek && preview && (
+        <div className="project-peek" aria-hidden>
+          <Image {...preview} alt="" unoptimized />
+          <span className="project-peek-copy">
+            {entry.label && <span className="project-peek-stage"><Stage text={entry.label} /></span>}
+            <strong className="project-peek-title">{entry.title}</strong>
+            <span className="project-peek-summary">{entry.summary}</span>
+            <span className="project-peek-footer">
+              <span>{entry.period || "Project case study"}</span>
+              <span className="project-peek-cta">Open case study <ArrowUpRight size={15} /></span>
+            </span>
+          </span>
+        </div>
+      )}
       <div className="project-thumbnail" aria-hidden>
         {preview ? <Image {...preview} alt="" unoptimized /> : <Icon strokeWidth={1.5} />}
       </div>
@@ -61,10 +75,10 @@ function ProjectCard({ entry }: { entry: EntrySummary }) {
   );
 }
 
-export function ProjectCards({ entries }: { entries: EntrySummary[] }) {
+export function ProjectCards({ entries, peek = false }: { entries: EntrySummary[]; peek?: boolean }) {
   return (
-    <div className="project-cards">
-      {entries.map((entry) => <ProjectCard key={entry.id} entry={entry} />)}
+    <div className={peek ? "project-cards project-cards-peek" : "project-cards"}>
+      {entries.map((entry) => <ProjectCard key={entry.id} entry={entry} peek={peek} />)}
     </div>
   );
 }

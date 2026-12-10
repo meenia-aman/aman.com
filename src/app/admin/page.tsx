@@ -2,6 +2,7 @@ import { entryRepository } from "@/repositories/entries";
 import { ExternalLink, Plus } from "lucide-react";
 import Link from "next/link";
 import { AdminContentNav } from "@/components/admin-content-nav";
+import { FilterSelect } from "@/components/filter-select";
 import { Button } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/admin";
 import { categories, entryPath, editableKinds, statuses } from "@/lib/content-model";
@@ -12,6 +13,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const filter = await searchParams;
   const content = await entryRepository.listAdminContent();
   const filtered = content.filter((entry) => (!filter.kind || entry.kind === filter.kind) && (!filter.status || entry.status === filter.status));
+  const kindOptions = [{ value: "", label: "All types" }, ...editableKinds.filter((kind) => kind !== "article").map((kind) => ({ value: kind, label: categories[kind].label }))];
+  const statusOptions = [{ value: "", label: "All statuses" }, ...statuses.map((status) => ({ value: status, label: status[0].toUpperCase() + status.slice(1) }))];
 
   return (
     <>
@@ -26,9 +29,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </div>
       </header>
       {filter.deleted && <p className="form-success" role="status">Entry deleted.</p>}
-      <form className="filters" method="get" action="/admin">
-        <select name="kind" aria-label="Content type" defaultValue={filter.kind ?? ""}><option value="">All types</option>{editableKinds.filter((kind) => kind !== "article").map((kind) => <option key={kind} value={kind}>{categories[kind].label}</option>)}</select>
-        <select name="status" aria-label="Publication status" defaultValue={filter.status ?? ""}><option value="">All statuses</option>{statuses.map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}</select>
+      <form key={`${filter.kind ?? ""}|${filter.status ?? ""}`} className="filters" method="get" action="/admin">
+        <FilterSelect name="kind" label="Content type" menuLabel="Type" options={kindOptions} defaultValue={filter.kind ?? ""} />
+        <FilterSelect name="status" label="Publication status" menuLabel="Status" options={statusOptions} defaultValue={filter.status ?? ""} />
         <Button type="submit" variant="outline">Filter</Button>
         {(filter.kind || filter.status) && <Link className="text-link" href="/admin">Clear filters</Link>}
       </form>
