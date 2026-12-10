@@ -9,6 +9,7 @@ import { portableMarkdown } from "@/lib/obsidian";
 import { siteUrl } from "@/lib/site";
 import { markdownUrl } from "@/validation/url";
 import { ArticleImage, MediaParagraph, type ImageSizes } from "./article-image";
+import { ArticleOutline, type ArticleHeading } from "./article-outline";
 import { ContentAnchor } from "./content-anchor";
 import { MermaidDiagram } from "./mermaid";
 
@@ -17,18 +18,16 @@ function nodeText(node: Root | RootContent): string {
   return "children" in node ? node.children.map(nodeText).join("") : "";
 }
 
-type Heading = { id: string; text: string; depth: number };
-
-function collectHeadings(headings: Heading[]) {
+function collectHeadings(headings: ArticleHeading[]) {
   return () => (tree: Root) => {
     const slugger = new GithubSlugger();
     function visit(node: Root | RootContent) {
-      if (node.type === "element" && ["h2", "h3"].includes(node.tagName)) {
+      if (node.type === "element" && ["h1", "h2", "h3"].includes(node.tagName)) {
         const text = nodeText(node).trim();
         if (text) {
           const id = `heading-${slugger.slug(text) || headings.length + 1}`;
           node.properties.id = id;
-          headings.push({ id, text, depth: Number(node.tagName.slice(1)) });
+          headings.push({ id, text, depth: Math.max(2, Number(node.tagName.slice(1))) });
         }
       }
       if ("children" in node) node.children.forEach(visit);
@@ -45,7 +44,7 @@ function blockCode(node?: Element) {
   return { language: String(className ?? "").slice(9).toLowerCase(), text: nodeText(code).replace(/\n$/, "") };
 }
 
-async function renderMarkdown(source: string, headings: Heading[], sizes?: ImageSizes) {
+async function renderMarkdown(source: string, headings: ArticleHeading[], sizes?: ImageSizes) {
   const origin = siteUrl().origin;
   return MarkdownAsync({
     children: portableMarkdown(source),
@@ -55,7 +54,9 @@ async function renderMarkdown(source: string, headings: Heading[], sizes?: Image
     rehypePlugins: [collectHeadings(headings)],
     components: {
       a: (props) => <ContentAnchor {...props} siteOrigin={origin} />,
-      h1: ({ children }) => <h2>{children}</h2>,
+      h1: ({ id, children }) => <h2 id={id} tabIndex={id ? -1 : undefined}>{children}</h2>,
+      h2: ({ id, children }) => <h2 id={id} tabIndex={id ? -1 : undefined}>{children}</h2>,
+      h3: ({ id, children }) => <h3 id={id} tabIndex={id ? -1 : undefined}>{children}</h3>,
       p: MediaParagraph,
       img: ({ src, alt }) => <ArticleImage src={src} alt={alt} sizes={sizes} />,
       table: ({ children }) => <div className="table-scroll" tabIndex={0} role="region" aria-label="Scrollable table"><table>{children}</table></div>,
@@ -80,15 +81,18 @@ async function renderMarkdown(source: string, headings: Heading[], sizes?: Image
 }
 
 export async function PublicMarkdown({ source, toc = false, sizes }: { source: string; toc?: boolean; sizes?: ImageSizes }) {
-  const headings: Heading[] = [];
+  const headings: ArticleHeading[] = [];
   const markdown = await renderMarkdown(source, headings, sizes);
   return (
     <>
       {toc && headings.length > 1 && (
-        <nav className="toc" aria-label="On this page">
-          <h2>On this page</h2>
-          <ul>{headings.map((heading) => <li key={heading.id} className={heading.depth === 3 ? "toc-sub" : undefined}><a href={`#${heading.id}`}>{heading.text}</a></li>)}</ul>
-        </nav>
+        <>
+          <nav className="toc" aria-label="On this page">
+            <h2>On this page</h2>
+            <ul>{headings.map((heading) => <li key={heading.id} className={heading.depth === 3 ? "toc-sub" : undefined}><a href={`#${heading.id}`}>{heading.text}</a></li>)}</ul>
+          </nav>
+          <ArticleOutline headings={headings} />
+        </>
       )}
       <div className="prose">{markdown}</div>
     </>
