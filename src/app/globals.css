@@ -324,14 +324,46 @@ kbd { font: 500 11px/1.2 var(--mono); border: 1px solid var(--border); border-ra
 .page-heading { margin: 53px 0 30px; }
 .page-heading h1, .standalone h1, .admin-heading h1, .login-card h1 { font-size: clamp(2.15rem, 6vw, 3.55rem); }
 .page-heading p, .standalone p { color: var(--muted-foreground); font-size: 16px; margin: 9px 0 0; }
-.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-bottom: 23px; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 23px; }
 .filters select, .filters input, .field input, .field select, .field textarea, .editor-grid > textarea {
   background: var(--card); color: var(--foreground); border: 1px solid var(--input); border-radius: 7px; padding: 8px 10px; font-size: 14px;
 }
-.filters select { min-height: 40px; }
+.filters select {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 32px 0 11px;
+  border-color: var(--border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--card) 72%, var(--muted));
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+.filters select:hover { background: var(--card); border-color: var(--input); }
+.filters select:focus-visible { outline-offset: 2px; }
+.filters [data-slot="button"] { height: 36px; padding-inline: 16px; border-radius: 9px; font-size: 13px; }
 .filter-query { position: relative; display: flex; align-items: center; }
-.filter-query svg { position: absolute; left: 11px; pointer-events: none; }
-.filter-query input { width: 225px; max-width: 100%; height: 40px; padding-left: 35px; }
+.filter-query svg { position: absolute; left: 12px; pointer-events: none; }
+.filter-query input {
+  width: 260px;
+  max-width: 100%;
+  height: 36px;
+  padding: 0 12px 0 37px;
+  border-color: var(--border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--card) 72%, var(--muted));
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+.filter-query input::placeholder { color: var(--muted-foreground); }
+.filter-query input:hover { background: var(--card); border-color: var(--input); }
+.filter-query input:focus, .filter-query input:focus-visible {
+  outline: none;
+  border-color: var(--ring);
+  background: var(--card);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 16%, transparent);
+}
 .filter-rss { margin-left: auto; }
 .empty-state { border: 1px solid var(--border); border-radius: 8px; padding: 15px; background: var(--card); color: var(--muted-foreground); }
 .listing-section { margin: 39px 0 0; }
@@ -626,6 +658,7 @@ html.command-open body { overflow: hidden; overscroll-behavior: none; }
   .page-heading { margin-top: 34px; }
   .detail { margin-top: 27px; }
   .editor-grid.is-split { grid-template-columns: minmax(0, 1fr); }
+  .filter-query, .filter-query input { width: 100%; }
 }
 
 @media (max-width: 480px) {
@@ -641,7 +674,6 @@ html.command-open body { overflow: hidden; overscroll-behavior: none; }
   .project-grid, .editor-fields { grid-template-columns: minmax(0, 1fr); }
   .section-heading { column-gap: 9px; }
   .text-link { gap: 4px; }
-  .filter-query, .filter-query input { width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
