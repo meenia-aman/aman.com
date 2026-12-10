@@ -1,10 +1,11 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { pendingObjectKeys } from "@/repositories/storage-cleanup";
 import type { VerifiedUpload, WorkspaceItem } from "@/repositories/workspace";
 import { HttpError } from "./http/route";
-import { workspaceItemPrefix, workspaceObjectKey } from "./storage/keys";
-import { headObject, presignGet } from "./storage/r2";
-import { uploadPurposes, type UploadPurpose, type WorkspaceItemKind } from "./workspace";
+import { canvasAssetKey, workspaceItemPrefix, workspaceObjectKey } from "./storage/keys";
+import { getObjectBytes, headObject, presignGet } from "./storage/r2";
+import { canvasAssetRule, uploadPurposes, type UploadPurpose, type WorkspaceItemKind } from "./workspace";
 
 type Field = "content" | "preview";
 
@@ -43,11 +44,54 @@ export async function verifyUpload(item: Pick<WorkspaceItem, "id" | "kind">, fie
   return { key, byteSize: head.byteSize, contentType };
 }
 
-function disposition(item: WorkspaceItem) {
+/**
+ * Confirms canvas images exist and are allowed images. Images still pending since their upload
+ * are downloaded once and hashed, because R2 does not check the SHA-256 in the key. Returns their keys.
+ */
+export async function verifyAssets(hashes: string[]) {
+  const unique = [...new Set(hashes)];
+  const keys = unique.map(canvasAssetKey);
+  if (!keys.length) return keys;
+  const pending = await pendingObjectKeys(keys);
+  const types: readonly string[] = canvasAssetRule.types;
+  await Promise.all(unique.map(async (hash, index) => {
+    const key = keys[index];
+    const head = await headObject(key);
+    if (!head) throw new HttpError("A canvas image upload was not found. Save again.", 409);
+    if (head.byteSize > canvasAssetRule.maxBytes || !types.includes(head.contentType ?? "")) {
+      throw new HttpError("A canvas image is not an allowed image.", 400);
+    }
+    if (!pending.has(key)) return;
+    const bytes = await getObjectBytes(key);
+    if (!bytes || createHash("sha256").update(bytes).digest("hex") !== hash) {
+      throw new HttpError("A canvas image does not match its hash. Paste it again.", 400);
+    }
+  }));
+  return keys;
+}
+
+/** Signed read URLs for canvas images, by SHA-256. */
+export async function assetUrls(hashes: string[]) {
+  const unique = [...new Set(hashes)];
+  const urls = await Promise.all(unique.map((hash) => presignGet(canvasAssetKey(hash), 300, { cacheControl: "private, max-age=300" })));
+  return Object.fromEntries(unique.map((hash, index) => [hash, urls[index]]));
+}
+
+function disposition(item: WorkspaceItem, download = false) {
   const name = item.fileName ?? item.title;
   const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  const type = item.mimeType && inlineTypes.has(item.mimeType) ? "inline" : "attachment";
+  const type = !download && item.mimeType && inlineTypes.has(item.mimeType) ? "inline" : "attachment";
   return `${type}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+/** A signed URL for an item's content or preview, or null if it has none. */
+export async function itemObjectUrl(item: WorkspaceItem, field: Field, download = false) {
+  const key = field === "content" ? item.contentKey : item.previewKey;
+  if (!key) return null;
+  return presignGet(key, readTtlSeconds, {
+    cacheControl: "private, no-store",
+    contentDisposition: field === "content" && item.kind === "file" ? disposition(item, download) : undefined,
+  });
 }
 
 /** Short-lived signed read URLs for an admin client. Keys are never sent to the browser. */

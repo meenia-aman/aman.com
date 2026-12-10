@@ -7,16 +7,15 @@ import type { ArticleMedia } from "@/lib/article-media";
 import { useArticleMediaDialog } from "@/hooks/use-article-media-dialog";
 import { Button } from "./ui/button";
 
-declare global {
-  interface Window {
-    EXCALIDRAW_ASSET_PATH?: string;
-  }
-}
+const DrawingCanvas = dynamic(() => import("./drawing-canvas-loader").then((module) => module.loadDrawingCanvas()), {
+  ssr: false, loading: () => <p className="drawing-loading" role="status">Loading Excalidraw…</p>,
+});
 
-const DrawingCanvas = dynamic(() => {
-  window.EXCALIDRAW_ASSET_PATH = "/excalidraw-assets/";
-  return import("./drawing-canvas").then((module) => module.DrawingCanvas);
-}, { ssr: false, loading: () => <p className="drawing-loading" role="status">Loading Excalidraw…</p> });
+async function loadMediaScene(id: string) {
+  const response = await fetch(`/api/admin/media/${id}`);
+  if (!response.ok) throw new Error("source unavailable");
+  return response.blob();
+}
 
 export function ArticleMediaDialog({ entryId, drawing, original, pastedDrawing, onSaved, onClose }: {
   entryId: string; drawing: boolean; original?: ArticleMedia; pastedDrawing?: string;
@@ -32,7 +31,7 @@ export function ArticleMediaDialog({ entryId, drawing, original, pastedDrawing, 
         <Button type="button" variant="ghost" size="icon" disabled={saving} aria-label="Close media editor" onClick={() => modal.current?.close()}><X aria-hidden /></Button>
       </header>
       <form onSubmit={save} className="media-dialog-form">
-        {drawing ? <DrawingCanvas ref={canvas} sourceId={original?.id} pastedDrawing={pastedDrawing} /> : (
+        {drawing ? <DrawingCanvas ref={canvas} loadScene={original ? () => loadMediaScene(original.id) : undefined} pastedDrawing={pastedDrawing} /> : (
           <label className="media-file">
             <FileImage size={20} aria-hidden />
             <span>{original ? "Replace image (optional)" : "Choose an image"} <small>PNG, JPEG, WebP, or SVG · Up to 4 MB</small></span>

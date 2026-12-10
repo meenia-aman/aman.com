@@ -5,11 +5,13 @@ import { Excalidraw } from "@excalidraw/excalidraw";
 import { FolderOpen } from "lucide-react";
 import type { Ref } from "react";
 import { maxSceneBytes } from "@/lib/article-media";
-import { useDrawingCanvas, type DrawingHandle } from "@/hooks/use-drawing-canvas";
+import { useDrawingCanvas, type DrawingHandle, type SceneLoader } from "@/hooks/use-drawing-canvas";
 import { Button } from "./ui/button";
 
-export function DrawingCanvas({ sourceId, pastedDrawing, ref }: { sourceId?: string; pastedDrawing?: string; ref?: Ref<DrawingHandle> }) {
-  const { resolvedTheme, connectEditor, input, loading, importing, paste, setPaste, showPaste, setShowPaste, error, readSource, importSource } = useDrawingCanvas({ sourceId, pastedDrawing, ref });
+export function DrawingCanvas({ loadScene, pastedDrawing, onChange, ref }: {
+  loadScene?: SceneLoader; pastedDrawing?: string; onChange?: () => void; ref?: Ref<DrawingHandle>;
+}) {
+  const { resolvedTheme, connectEditor, input, loading, importing, paste, setPaste, showPaste, setShowPaste, error, readSource, importSource } = useDrawingCanvas({ loadScene, pastedDrawing, ref });
   const busy = loading || importing;
 
   return (
@@ -36,7 +38,8 @@ export function DrawingCanvas({ sourceId, pastedDrawing, ref }: { sourceId?: str
         <Excalidraw
           theme={resolvedTheme === "dark" ? "dark" : "light"}
           excalidrawAPI={connectEditor}
-          initialData={sourceId || pastedDrawing ? readSource : undefined}
+          initialData={loadScene || pastedDrawing ? readSource : undefined}
+          onChange={onChange}
           validateEmbeddable={() => false}
           UIOptions={{ canvasActions: { toggleTheme: false, saveToActiveFile: false } }}
         />

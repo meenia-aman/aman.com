@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { database } from "@/db/client";
 import { r2CleanupQueue } from "@/db/schema";
 import { deleteObjects } from "@/lib/storage/r2";
@@ -53,6 +53,29 @@ export async function claimPendingUploads(tx: Transaction, keys: string[]) {
 }
 
 class UnclaimedUpload extends Error {}
+
+/** Keys that are still queued, for example presigned uploads not yet committed. */
+export async function pendingObjectKeys(keys: string[]) {
+  const objectKeys = uniqueKeys(keys);
+  if (!objectKeys.length) return new Set<string>();
+  const rows = await database().select({ objectKey: r2CleanupQueue.objectKey }).from(r2CleanupQueue)
+    .where(inArray(r2CleanupQueue.objectKey, objectKeys));
+  return new Set(rows.map(({ objectKey }) => objectKey));
+}
+
+/**
+ * Claims content-addressed uploads that other items may already have committed. A key with no
+ * queue row was committed earlier and is kept. A key whose row has expired or been attempted fails.
+ */
+export async function claimSharedUploads(tx: Transaction, keys: string[]) {
+  const objectKeys = uniqueKeys(keys);
+  if (!objectKeys.length) return true;
+  await tx.delete(r2CleanupQueue).where(and(
+    inArray(r2CleanupQueue.objectKey, objectKeys), gt(r2CleanupQueue.deleteAfter, sql`now()`), eq(r2CleanupQueue.attempts, 0),
+  ));
+  const [left] = await tx.select({ total: count() }).from(r2CleanupQueue).where(inArray(r2CleanupQueue.objectKey, objectKeys));
+  return left.total === 0;
+}
 
 /** Deletes due objects from R2 and removes them from the queue. Failed batches are retried later. */
 export async function drainObjectDeletes(limit = 100) {

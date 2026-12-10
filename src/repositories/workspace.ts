@@ -4,15 +4,16 @@ import { database } from "@/db/client";
 import { workspaceFolders, workspaceItemRefs, workspaceItems } from "@/db/schema";
 import type { WorkspaceItemKind, WorkspaceRefType } from "@/lib/workspace";
 import { postgresErrorCode } from "./postgres-error";
-import { claimPendingUploads, enqueueObjectDeletes, type Transaction } from "./storage-cleanup";
+import { claimPendingUploads, claimSharedUploads, enqueueObjectDeletes, type Transaction } from "./storage-cleanup";
 
 export type WorkspaceFolder = { id: string; parentId: string | null; name: string; sortOrder: number; updatedAt: Date };
 export type WorkspaceItemSummary = {
-  id: string; folderId: string | null; kind: WorkspaceItemKind; title: string; pinned: boolean; sortOrder: number; updatedAt: Date;
+  id: string; folderId: string | null; kind: WorkspaceItemKind; title: string; pinned: boolean; sortOrder: number;
+  version: number; updatedAt: Date;
 };
 export type WorkspaceItem = WorkspaceItemSummary & {
   contentKey: string | null; previewKey: string | null; fileName: string | null; mimeType: string | null;
-  byteSize: number; tags: string[]; version: number; archivedAt: Date | null; createdAt: Date;
+  byteSize: number; tags: string[]; archivedAt: Date | null; createdAt: Date;
 };
 export type WorkspaceTree = { folders: WorkspaceFolder[]; items: WorkspaceItemSummary[] };
 export type WorkspaceSearchResult = WorkspaceItemSummary & { snippet: string };
@@ -28,7 +29,7 @@ export type FolderPatch = { name?: string; parentId?: string | null; sortOrder?:
 export type ItemPatch = {
   title?: string; folderId?: string | null; fileName?: string; tags?: string[]; pinned?: boolean;
   sortOrder?: number; archived?: boolean;
-  content?: VerifiedUpload & { searchText: string; refs: ItemRef[] };
+  content?: VerifiedUpload & { searchText: string; refs: ItemRef[]; assetKeys: string[] };
   preview?: VerifiedUpload | null;
 };
 
@@ -43,13 +44,14 @@ const folderColumns = {
 };
 const summaryColumns = {
   id: workspaceItems.id, folderId: workspaceItems.folderId, kind: workspaceItems.kind, title: workspaceItems.title,
-  pinned: workspaceItems.pinned, sortOrder: workspaceItems.sortOrder, updatedAt: workspaceItems.updatedAt,
+  pinned: workspaceItems.pinned, sortOrder: workspaceItems.sortOrder, version: workspaceItems.version,
+  updatedAt: workspaceItems.updatedAt,
 };
 const itemColumns = {
   ...summaryColumns,
   contentKey: workspaceItems.contentKey, previewKey: workspaceItems.previewKey, fileName: workspaceItems.fileName,
   mimeType: workspaceItems.mimeType, byteSize: workspaceItems.byteSize, tags: workspaceItems.tags,
-  version: workspaceItems.version, archivedAt: workspaceItems.archivedAt, createdAt: workspaceItems.createdAt,
+  archivedAt: workspaceItems.archivedAt, createdAt: workspaceItems.createdAt,
 };
 
 type Db = ReturnType<typeof database> | Transaction;
@@ -109,6 +111,63 @@ async function syncRefs(tx: Transaction, sourceItemId: string, refs: ItemRef[]) 
     .where(inArray(workspaceItems.id, targets)).for("key share")).map(({ id }) => id));
   const rows = refs.filter(({ targetItemId }) => existing.has(targetItemId)).map((ref) => ({ sourceItemId, ...ref }));
   if (rows.length) await tx.insert(workspaceItemRefs).values(rows).onConflictDoNothing();
+}
+
+/** Thrown inside a transaction to roll back every write made so far and report a status. */
+class RollBack extends Error {
+  constructor(readonly status: "upload-expired") {
+    super(status);
+  }
+}
+
+function updateItemInTransaction(id: string, version: number, { archived, content, preview, ...patch }: ItemPatch): Promise<ItemResult> {
+  return database().transaction(async (tx) => {
+    const structural = patch.folderId !== undefined || archived === false;
+    if (structural) await lockTree(tx);
+    const [current] = await tx.select({
+      version: workspaceItems.version, folderId: workspaceItems.folderId,
+      contentKey: workspaceItems.contentKey, previewKey: workspaceItems.previewKey,
+    // NO KEY UPDATE, so saves of two notes that reference each other don't deadlock on FK checks.
+    }).from(workspaceItems).where(eq(workspaceItems.id, id)).for("no key update");
+    if (!current) return { status: "missing" };
+    if (current.version !== version) return { status: "conflict" };
+
+    const values: Partial<typeof workspaceItems.$inferInsert> = { ...patch };
+    if (structural) {
+      const live = await liveFolderIds(tx);
+      if (patch.folderId && !live.has(patch.folderId)) return { status: "missing-folder" };
+      const folderId = patch.folderId === undefined ? current.folderId : patch.folderId;
+      if (archived === false && folderId && !live.has(folderId)) values.folderId = null;
+    }
+    if (archived !== undefined) values.archivedAt = archived ? new Date() : null;
+
+    const replaced: (string | null)[] = [];
+    const claimed: string[] = [];
+    if (content && content.key !== current.contentKey) {
+      Object.assign(values, {
+        contentKey: content.key, byteSize: content.byteSize, searchText: content.searchText, mimeType: content.contentType,
+      });
+      replaced.push(current.contentKey);
+      claimed.push(content.key);
+    } else if (content) {
+      values.searchText = content.searchText;
+    }
+    if (preview !== undefined && preview?.key !== current.previewKey) {
+      values.previewKey = preview?.key ?? null;
+      replaced.push(current.previewKey);
+      if (preview) claimed.push(preview.key);
+    }
+    // Throwing rolls back the claims and any earlier writes in this transaction.
+    if (!(await claimPendingUploads(tx, claimed))) throw new RollBack("upload-expired");
+    if (!(await claimSharedUploads(tx, content?.assetKeys ?? []))) throw new RollBack("upload-expired");
+
+    const [item] = await tx.update(workspaceItems).set({
+      ...values, version: sql`${workspaceItems.version} + 1`, updatedAt: new Date(),
+    }).where(eq(workspaceItems.id, id)).returning(itemColumns);
+    if (content) await syncRefs(tx, id, content.refs);
+    await enqueueObjectDeletes(tx, replaced);
+    return { status: "saved", item };
+  });
 }
 
 export const workspaceRepository = {
@@ -211,52 +270,13 @@ export const workspaceRepository = {
     return item;
   },
 
-  async updateItem(id: string, version: number, { archived, content, preview, ...patch }: ItemPatch): Promise<ItemResult> {
-    return database().transaction(async (tx) => {
-      const structural = patch.folderId !== undefined || archived === false;
-      if (structural) await lockTree(tx);
-      const [current] = await tx.select({
-        version: workspaceItems.version, folderId: workspaceItems.folderId,
-        contentKey: workspaceItems.contentKey, previewKey: workspaceItems.previewKey,
-      // NO KEY UPDATE, so saves of two notes that reference each other don't deadlock on FK checks.
-      }).from(workspaceItems).where(eq(workspaceItems.id, id)).for("no key update");
-      if (!current) return { status: "missing" };
-      if (current.version !== version) return { status: "conflict" };
-
-      const values: Partial<typeof workspaceItems.$inferInsert> = { ...patch };
-      if (structural) {
-        const live = await liveFolderIds(tx);
-        if (patch.folderId && !live.has(patch.folderId)) return { status: "missing-folder" };
-        const folderId = patch.folderId === undefined ? current.folderId : patch.folderId;
-        if (archived === false && folderId && !live.has(folderId)) values.folderId = null;
-      }
-      if (archived !== undefined) values.archivedAt = archived ? new Date() : null;
-
-      const replaced: (string | null)[] = [];
-      const claimed: string[] = [];
-      if (content && content.key !== current.contentKey) {
-        Object.assign(values, {
-          contentKey: content.key, byteSize: content.byteSize, searchText: content.searchText, mimeType: content.contentType,
-        });
-        replaced.push(current.contentKey);
-        claimed.push(content.key);
-      } else if (content) {
-        values.searchText = content.searchText;
-      }
-      if (preview !== undefined && preview?.key !== current.previewKey) {
-        values.previewKey = preview?.key ?? null;
-        replaced.push(current.previewKey);
-        if (preview) claimed.push(preview.key);
-      }
-      if (!(await claimPendingUploads(tx, claimed))) return { status: "upload-expired" };
-
-      const [item] = await tx.update(workspaceItems).set({
-        ...values, version: sql`${workspaceItems.version} + 1`, updatedAt: new Date(),
-      }).where(eq(workspaceItems.id, id)).returning(itemColumns);
-      if (content) await syncRefs(tx, id, content.refs);
-      await enqueueObjectDeletes(tx, replaced);
-      return { status: "saved", item };
-    });
+  async updateItem(id: string, version: number, patch: ItemPatch): Promise<ItemResult> {
+    try {
+      return await updateItemInTransaction(id, version, patch);
+    } catch (error) {
+      if (error instanceof RollBack) return { status: error.status };
+      throw error;
+    }
   },
 
   async purgeItem(id: string, version: number): Promise<PurgeResult> {

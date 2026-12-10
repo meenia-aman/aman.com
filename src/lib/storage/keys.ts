@@ -22,3 +22,7 @@ export function workspaceObjectKey(kind: keyof typeof workspaceDirs, itemId: str
 export function workspaceItemPrefix(kind: keyof typeof workspaceDirs, itemId: string) {
   return `workspace/${workspaceDirs[kind]}/${itemId}/`;
 }
+
+export function canvasAssetKey(sha256: string) {
+  return `workspace/excalidraw-assets/${sha256}`;
+}

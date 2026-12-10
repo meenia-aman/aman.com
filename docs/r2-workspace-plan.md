@@ -65,7 +65,7 @@ Goal: new uploads stop writing image and scene bytes to Postgres, existing rows 
 
 **Phase 1b (needs approval, destructive):** after the backfill is verified in every environment and the deployed app runs the Phase 1 code, drop `article_media.image` and `article_media.scene`, make `image_key` required, and run `VACUUM FULL article_media`.
 
-## Phase 2: workspace schema, repositories, and API
+## Phase 2: workspace schema, repositories, and API (done)
 
 Goal: a complete admin-only API for folders, notes, canvases, and files, with no UI yet.
 
@@ -119,10 +119,17 @@ Not in this phase: the server still trusts the client for a note's `searchText` 
 
 ## Phase 3: workspace shell and standalone Excalidraw
 
-- `Notes` tab in `admin-content-nav.tsx`, `/admin/notes` and `/admin/notes/[id]` with a folder sidebar, breadcrumbs, save status, and a `Cmd+P` switcher.
-- Generalize `useDrawingCanvas` to take `loadScene()` instead of a hard-coded media URL, so entry figures, standalone canvases, and inline note diagrams share one editor.
-- Move pasted canvas images out of the scene JSON into `workspace/excalidraw-assets/<sha256>`, and raise the scene size and element limits.
-- Upload and preview for images and PDFs.
+Goal: use the workspace from the admin, with full-page Excalidraw canvases and file uploads.
+
+- `Notes` tab in the admin nav. `/admin/notes` lists pinned and recent items, `/admin/notes/trash` restores or permanently deletes, and `/admin/notes/[id]` opens an item.
+- The sidebar shows nested folders and items. Each row's ⋯ menu creates notes, canvases, folders, and uploads, and renames, moves, pins, or trashes. Open folders are remembered in `localStorage`. `⌘P` / `Ctrl+P` opens a quick switcher over workspace search.
+- The item header has a breadcrumb, an editable title, tags, and a pin button.
+- **Canvases** reuse the entry drawing editor. `useDrawingCanvas` now takes a `loadScene()` function instead of a media id. Canvases autosave 3 seconds after the last change and on `⌘S`. Each save uploads the scene, a WebP preview, and any new pasted images, then commits them. Text labels become the item's search text.
+- **Pasted images** are stored once at `workspace/excalidraw-assets/<sha256>` and the scene keeps only the hash. On the first commit of a new image, the server downloads it and checks the hash. The scene is no longer limited by base64 images.
+- **Files** upload straight to R2. Images preview inline; PDFs and other files open or download through `/api/admin/workspace/items/[id]/content`, which redirects to a fresh signed URL.
+- **Notes** can be created, renamed, tagged, moved, and trashed. Their editor is Phase 4.
+
+Known limitation: canvas images are shared by hash, so they are not deleted when a canvas is purged. A later cleanup job can delete hashes that no saved scene references.
 
 ## Phase 4: block editor and publish bridge
 

@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { uploadPurposes, workspaceItemKinds, workspaceRefTypes, type UploadPurpose } from "@/lib/workspace";
+import { canvasAssetRule, uploadPurposes, workspaceItemKinds, workspaceRefTypes, type UploadPurpose } from "@/lib/workspace";
 import { tags, uuidSchema, versionSchema } from "./common";
 
 const oneLine = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\r\n\t/\\]+$/, "Use one line without slashes.");
 const sortOrder = z.number().int().min(0).max(1_000_000);
 const mimeType = z.string().trim().toLowerCase().max(127)
   .regex(/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/, "Use a valid MIME type.");
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/, "Use a lowercase hex SHA-256 hash.");
 const fileName = z.string().trim().min(1).max(200).regex(/^[^\r\n\t/\\"]+$/, "Use a file name without slashes or quotes.");
 
 export const workspaceIdParams = z.object({ id: uuidSchema });
@@ -50,13 +51,23 @@ export const updateItemSchema = z.object({
     key: z.string().max(200),
     searchText: z.string().max(50_000).default(""),
     refs: z.array(refSchema).max(500).default([]),
+    // Canvas images presigned since the last save (uploaded or already stored), by SHA-256.
+    assets: z.array(sha256).max(200).default([]),
   }).strict().optional(),
   previewKey: z.string().max(200).nullable().optional(),
 }).strict();
 
 export const purgeItemSchema = z.object({ id: uuidSchema, version: versionSchema });
 
-export const presignSchema = z.object({
+const assetPresignSchema = z.object({
+  itemId: uuidSchema,
+  purpose: z.literal("canvas-asset"),
+  sha256,
+  contentType: z.enum(canvasAssetRule.types),
+  byteSize: z.number().int().positive().max(canvasAssetRule.maxBytes, `Keep images under ${canvasAssetRule.maxBytes / 1024 / 1024} MB.`),
+}).strict();
+
+const itemPresignSchema = z.object({
   itemId: uuidSchema,
   purpose: z.enum(Object.keys(uploadPurposes) as [UploadPurpose, ...UploadPurpose[]]),
   contentType: mimeType,
@@ -71,6 +82,9 @@ export const presignSchema = z.object({
     ctx.addIssue({ code: "custom", path: ["byteSize"], message: `Keep this upload under ${rule.maxBytes / 1024 / 1024} MB.` });
   }
 });
+
+export const presignSchema = z.union([assetPresignSchema, itemPresignSchema]);
+export const assetUrlsSchema = z.object({ hashes: z.array(sha256).min(1).max(200) }).strict();
 
 export const workspaceSearchSchema = z.string().nullable().transform((query) => query?.trim().slice(0, 100) ?? "");
 
