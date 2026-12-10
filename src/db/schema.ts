@@ -52,15 +52,32 @@ export const articleMedia = pgTable("article_media", {
   entryId: uuid("entry_id").notNull().references(() => entries.id, { onDelete: "cascade" }),
   alt: text().notNull(),
   caption: text().notNull().default(""),
-  image: bytes().notNull(),
+  // Legacy inline storage. New rows store their bytes in R2; the backfill moves old rows.
+  image: bytes(),
   width: integer().notNull(),
   height: integer().notNull(),
   scene: text(),
+  imageKey: text("image_key"),
+  imageBytes: integer("image_bytes"),
+  sceneKey: text("scene_key"),
+  sceneBytes: integer("scene_bytes"),
   sceneContext: text("scene_context").array().notNull().default(sql`'{}'::text[]`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("article_media_entry").on(table.entryId, table.createdAt),
   check("article_media_dimensions", sql`${table.width} > 0 AND ${table.height} > 0`),
+  check("article_media_image_stored", sql`${table.image} IS NOT NULL OR ${table.imageKey} IS NOT NULL`),
+]);
+
+export const r2CleanupQueue = pgTable("r2_cleanup_queue", {
+  id: uuid().defaultRandom().primaryKey(),
+  objectKey: text("object_key").notNull().unique(),
+  deleteAfter: timestamp("delete_after", { withTimezone: true }).notNull().defaultNow(),
+  attempts: integer().notNull().default(0),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("r2_cleanup_queue_due").on(table.deleteAfter),
 ]);
 
 export const adminAccounts = pgTable("admin_accounts", {

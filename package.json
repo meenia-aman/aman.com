@@ -17,9 +17,13 @@
     "predev": "node scripts/prepare-drawing-assets.mjs",
     "prebuild": "node scripts/prepare-drawing-assets.mjs",
     "prestart": "node scripts/prepare-drawing-assets.mjs",
-    "db:create-admin": "tsx scripts/create-admin.ts"
+    "db:create-admin": "tsx scripts/create-admin.ts",
+    "r2:check": "tsx --conditions=react-server scripts/check-r2.ts",
+    "media:backfill": "tsx --conditions=react-server scripts/migrate-media-to-r2.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@excalidraw/excalidraw": "0.18.1",
     "@fontsource-variable/instrument-sans": "5.3.1",
     "@fontsource-variable/source-serif-4": "5.3.2",

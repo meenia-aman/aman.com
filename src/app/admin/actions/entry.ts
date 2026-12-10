@@ -2,11 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { requireAdmin, type EditorState } from "@/lib/admin";
 import { mediaReferences } from "@/lib/article-media";
 import { text } from "@/lib/editor-fields";
 import { entryRepository } from "@/repositories/entries";
 import { postgresErrorCode } from "@/repositories/postgres-error";
+import { drainObjectDeletesQuietly } from "@/repositories/storage-cleanup";
 import { fieldErrors, uuidSchema, versionSchema } from "@/validation/common";
 import { parseEntryForm } from "@/validation/entry";
 
@@ -51,6 +53,7 @@ export async function deleteEntry(id: string, version: number, _previous: Editor
     const removed = await entryRepository.delete(id, version);
     if (!removed) return { error: "This entry changed in another tab. Reload the page before deleting." };
     article = removed.kind === "article";
+    after(drainObjectDeletesQuietly);
   } catch (error) {
     console.error("Entry delete failed.", postgresErrorCode(error));
     return { error: "The entry could not be deleted. Try again." };

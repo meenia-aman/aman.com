@@ -4,6 +4,7 @@ import { database } from "@/db/client";
 import { articleMedia, entries } from "@/db/schema";
 import type { Entry, EntryInput, Kind } from "@/lib/content-model";
 import type { EntrySummary } from "@/lib/queries";
+import { enqueueObjectDeletes } from "@/repositories/storage-cleanup";
 
 type Id = Pick<Entry, "id">;
 type AdminContent = Pick<Entry, "id" | "kind" | "slug" | "title" | "status" | "sortOrder" | "featured">;
@@ -85,10 +86,16 @@ export const entryRepository: EntryRepository = {
     });
   },
 
-  async delete(id, version) {
-    const [entry] = await database().delete(entries)
-      .where(and(eq(entries.id, id), eq(entries.version, version), ne(entries.kind, "experience")))
-      .returning({ kind: entries.kind });
-    return entry;
+  delete(id, version) {
+    return database().transaction(async (tx) => {
+      const objects = await tx.select({ imageKey: articleMedia.imageKey, sceneKey: articleMedia.sceneKey })
+        .from(articleMedia).where(eq(articleMedia.entryId, id));
+      const [entry] = await tx.delete(entries)
+        .where(and(eq(entries.id, id), eq(entries.version, version), ne(entries.kind, "experience")))
+        .returning({ kind: entries.kind });
+      // Media rows cascade with the entry; their R2 objects are removed after commit.
+      if (entry) await enqueueObjectDeletes(tx, objects.flatMap(({ imageKey, sceneKey }) => [imageKey, sceneKey]));
+      return entry;
+    });
   },
 };

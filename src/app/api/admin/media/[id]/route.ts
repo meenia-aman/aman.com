@@ -1,6 +1,8 @@
+import { after } from "next/server";
 import { authorizeAdminRead, authorizeAdminWrite } from "@/lib/http/admin";
 import { apiError, defineRoute, emptyNotFound } from "@/lib/http/route";
 import { mediaRepository } from "@/repositories/media";
+import { drainObjectDeletesQuietly } from "@/repositories/storage-cleanup";
 import { mediaIdParams } from "@/validation/media";
 
 const mediaRoute = {
@@ -33,5 +35,6 @@ export const DELETE = defineRoute({
   if (result === "in-use") {
     return apiError("Remove the cover or figure and save the entry before deleting its file.", 409);
   }
+  after(drainObjectDeletesQuietly);
   return new Response(null, { status: 204 });
 });
