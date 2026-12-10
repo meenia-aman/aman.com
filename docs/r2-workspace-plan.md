@@ -48,7 +48,7 @@ Bucket CORS policy:
 | `workspace/canvases/<itemId>/<revisionId>.excalidraw` | Standalone canvas scene | 2 |
 | `workspace/canvases/<itemId>/<revisionId>.preview` | Canvas thumbnail (WebP or PNG) | 2 |
 | `workspace/files/<itemId>/<revisionId>` | Uploaded file; the display name lives in Postgres | 2 |
-| `workspace/excalidraw-assets/<sha256>` | Deduplicated image pasted into a canvas | 3 |
+| `workspace/assets/<sha256>` | Image pasted into a canvas or note, stored once and shared | 3 |
 
 ## Phase 1: entry media on R2 (done)
 
@@ -117,7 +117,7 @@ This phase adds the R2 origin to `connect-src` in the `/admin/:path*` CSP only.
 
 Not in this phase: the server still trusts the client for a note's `searchText` and `refs`. Phase 4 derives them from the block document.
 
-## Phase 3: workspace shell and standalone Excalidraw
+## Phase 3: workspace shell and standalone Excalidraw (done)
 
 Goal: use the workspace from the admin, with full-page Excalidraw canvases and file uploads.
 
@@ -125,17 +125,52 @@ Goal: use the workspace from the admin, with full-page Excalidraw canvases and f
 - The sidebar shows nested folders and items. Each row's ⋯ menu creates notes, canvases, folders, and uploads, and renames, moves, pins, or trashes. Open folders are remembered in `localStorage`. `⌘P` / `Ctrl+P` opens a quick switcher over workspace search.
 - The item header has a breadcrumb, an editable title, tags, and a pin button.
 - **Canvases** reuse the entry drawing editor. `useDrawingCanvas` now takes a `loadScene()` function instead of a media id. Canvases autosave 3 seconds after the last change and on `⌘S`. Each save uploads the scene, a WebP preview, and any new pasted images, then commits them. Text labels become the item's search text.
-- **Pasted images** are stored once at `workspace/excalidraw-assets/<sha256>` and the scene keeps only the hash. On the first commit of a new image, the server downloads it and checks the hash. The scene is no longer limited by base64 images.
+- **Pasted images** are stored once at `workspace/assets/<sha256>` and the scene keeps only the hash. On the first commit of a new image, the server downloads it and checks the hash. The scene is no longer limited by base64 images.
 - **Files** upload straight to R2. Images preview inline; PDFs and other files open or download through `/api/admin/workspace/items/[id]/content`, which redirects to a fresh signed URL.
 - **Notes** can be created, renamed, tagged, moved, and trashed. Their editor is Phase 4.
 
 Known limitation: canvas images are shared by hash, so they are not deleted when a canvas is purged. A later cleanup job can delete hashes that no saved scene references.
 
-## Phase 4: block editor and publish bridge
+## Phase 4: block editor (done)
 
-- `src/lib/blocks/`: the `NoteDocument` schema (nested `BlockNode` tree with stable ids), Markdown import, and Markdown and plain-text export.
-- Before Phase 4 starts, choose between TipTap with custom node views and a custom recursive React editor, based on a React 19 install test.
-- Embedding blocks from other notes, backlinks, and an explicit "Publish to Knowledge / Blog" action that compiles the note to Markdown, promotes referenced media to `article_media`, and never exposes unpublished items.
+Notes use TipTap 3 (MIT), which installs cleanly on React 19.
+
+**Stored format.** A note is stored in R2 as `{ schemaVersion: 1, doc }`, where `doc` is the editor's ProseMirror JSON. This replaces the custom `BlockNode` tree in the original plan. Converting to and from a second format would add a lossy layer, and ProseMirror JSON already nests blocks inside blocks. Every block has a stable `attrs.id`, assigned by the UniqueID extension, so other notes can embed a single block. The shared helpers are in `src/lib/blocks/document.ts`.
+
+**Blocks.**
+
+| Kind | Blocks |
+| --- | --- |
+| Text | Paragraphs, headings 1–3, quotes, code blocks, dividers |
+| Lists | Bulleted, numbered, and to-do lists, nested with Tab |
+| Containers that hold any blocks | Toggles, callouts (note, tip, warning, info), two or three columns |
+| Media | Mermaid diagrams with a live preview, images |
+| Workspace items | Excalidraw canvases, embeds of a note, block, canvas, or file |
+
+**Editing.**
+
+- Markdown shortcuts work as you type: `#`, `-`, `1.`, `[]`, `>`, and code fences. Typing `/` opens a filterable block menu, and selecting text opens a formatting toolbar.
+- Images can be pasted, dropped, or chosen. They are stored once by SHA-256 in `workspace/assets/` and served through `/api/admin/workspace/assets/<sha256>`, which redirects to a signed URL.
+- `/excalidraw` creates a canvas next to the note and opens it in a dialog. The dialog saves before it closes, and the note shows the canvas preview.
+- Embeds are read-only and update when the source changes. An embed inside an embedded note shows as a link, so notes that embed each other stay finite.
+- Links to `#block-<id>` scroll to and highlight that block.
+- The toolbar imports Markdown files and copies the note as Markdown. Callouts export in Obsidian `> [!note]` syntax, toggles as `<details>`, and Mermaid as a fenced block.
+- Autosave runs 2.5 seconds after the last change, on `⌘S`, and when you leave the page.
+- Saves to one item run one at a time in each tab, so a rename and an autosave never conflict with each other.
+
+**Server-side indexing.** When a note is committed, the server reads it back from R2, validates the structure (at most 64 levels deep and 200,000 nodes), and derives the search text, backlinks, and image list itself. It ignores any `searchText` or `refs` the client sends for notes. Item pages list backlinks under "Referenced in".
+
+## Phase 5: publish bridge (needs approval)
+
+A "Publish to Knowledge / Blog" action will:
+
+1. Compile the note to Markdown.
+2. Copy referenced images and canvas previews into `article_media`.
+3. Create or update the linked `entries` row.
+
+Embeds of unpublished notes will be flattened or dropped, so publishing never exposes private content. This touches the public site, so it ships separately.
+
+Also deferred: deleting shared images that no saved canvas or note references.
 
 ## Verification for every phase
 

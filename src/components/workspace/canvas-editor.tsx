@@ -1,37 +1,30 @@
 "use client";
 
-import { Check, CloudOff, LoaderCircle, Save } from "lucide-react";
-import { useCanvasEditor, type SaveStatus } from "@/hooks/use-canvas-editor";
-import { Button } from "../ui/button";
-import { loadDrawingCanvas } from "../drawing-canvas-loader";
 import dynamic from "next/dynamic";
+import { useImperativeHandle, type Ref } from "react";
+import { useCanvasEditor } from "@/hooks/use-canvas-editor";
+import { loadDrawingCanvas } from "../drawing-canvas-loader";
+import { SaveIndicator } from "./save-indicator";
 
 const DrawingCanvas = dynamic(() => loadDrawingCanvas(), {
   ssr: false, loading: () => <p className="drawing-loading workspace-canvas-loading" role="status">Loading Excalidraw…</p>,
 });
 
-const labels: Record<SaveStatus, string> = {
-  loading: "Loading…", saved: "Saved to R2", unsaved: "Unsaved changes", saving: "Saving…",
-  error: "Not saved", conflict: "Changed in another tab",
-};
+export type CanvasEditorHandle = { flush: () => Promise<boolean> };
 
-export function CanvasEditor({ itemId, hasContent }: { itemId: string; hasContent: boolean }) {
-  const { canvas, loadScene, onChange, saveNow, status, message } = useCanvasEditor(itemId, hasContent);
-  const Icon = status === "saving" || status === "loading" ? LoaderCircle : status === "saved" ? Check : CloudOff;
+export function CanvasEditor({ itemId, hasContent, ref }: { itemId: string; hasContent: boolean; ref?: Ref<CanvasEditorHandle> }) {
+  const { canvas, loadScene, onChange, saveNow, status, message, isSaved } = useCanvasEditor(itemId, hasContent);
+  // Lets a dialog save pending changes before it closes. Resolves false if they could not be saved.
+  useImperativeHandle(ref, () => ({
+    flush: async () => {
+      await saveNow();
+      return isSaved();
+    },
+  }), [saveNow, isSaved]);
 
   return (
     <section className="workspace-canvas" aria-label="Canvas">
-      <div className="workspace-canvas-status">
-        <p role="status" data-status={status}>
-          <Icon size={14} aria-hidden className={status === "saving" || status === "loading" ? "command-spinner" : undefined} />
-          {labels[status]}
-        </p>
-        {message && <p className="field-error" role="alert">{message}{status === "conflict" && " Reload the page to get the latest version."}</p>}
-        <Button type="button" variant="outline" size="sm" disabled={status === "saving" || status === "conflict" || status === "loading"}
-          aria-keyshortcuts="Meta+S Control+S" onClick={() => void saveNow()}>
-          <Save aria-hidden />Save
-        </Button>
-      </div>
+      <SaveIndicator status={status} message={message} onSave={() => void saveNow()} />
       <DrawingCanvas ref={canvas} loadScene={hasContent ? loadScene : undefined} onChange={onChange} />
     </section>
   );

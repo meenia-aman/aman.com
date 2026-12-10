@@ -4,15 +4,15 @@ import { exportToBlob, hashElementsVersion, serializeAsJSON } from "@excalidraw/
 import type { BinaryFileData, BinaryFiles } from "@excalidraw/excalidraw/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { canvasAssetRule, uploadPurposes, type ItemWithUrlsJson } from "@/lib/workspace";
-import { formatBytes, sha256Hex, uploadCanvasAsset, uploadObject, workspaceApi, WorkspaceApiError } from "@/lib/workspace-client";
+import { assetRule, uploadPurposes, type ItemWithUrlsJson } from "@/lib/workspace";
+import { formatBytes, sha256Hex, uploadAsset, uploadObject, workspaceApi, WorkspaceApiError } from "@/lib/workspace-client";
 import type { DrawingHandle } from "./use-drawing-canvas";
 
 const autosaveDelayMs = 3000;
 const sceneType = "application/vnd.excalidraw+json";
 
 export type SaveStatus = "loading" | "saved" | "unsaved" | "saving" | "error" | "conflict";
-/** A scene file entry as stored in R2: the image bytes live at workspace/excalidraw-assets/<r2Sha256>. */
+/** A scene file entry as stored in R2: the image bytes live at workspace/assets/<r2Sha256>. */
 type StoredFile = Omit<BinaryFileData, "dataURL"> & { dataURL: ""; r2Sha256?: string };
 
 // Decoded by hand: the admin CSP blocks fetch() on data: URLs.
@@ -101,11 +101,11 @@ export function useCanvasEditor(itemId: string, hasContent: boolean) {
         fileHashes.current.set(file.id, hash);
       }
       if (!storedHashes.current.has(hash)) {
-        const types: readonly string[] = canvasAssetRule.types;
-        if (!types.includes(blob.type) || blob.size > canvasAssetRule.maxBytes) {
-          throw new Error(`Canvas images must be PNG, JPEG, WebP, GIF, or SVG under ${formatBytes(canvasAssetRule.maxBytes)}.`);
+        const types: readonly string[] = assetRule.types;
+        if (!types.includes(blob.type) || blob.size > assetRule.maxBytes) {
+          throw new Error(`Canvas images must be PNG, JPEG, WebP, GIF, or SVG under ${formatBytes(assetRule.maxBytes)}.`);
         }
-        await uploadCanvasAsset(itemId, hash, blob);
+        await uploadAsset(itemId, hash, blob);
         storedHashes.current.add(hash);
         newHashes.current.add(hash);
       }
@@ -209,5 +209,6 @@ export function useCanvasEditor(itemId: string, hasContent: boolean) {
     };
   }, [saveNow]);
 
-  return { canvas, loadScene, onChange, saveNow, status, message };
+  const isSaved = useCallback(() => statusRef.current === "saved" || statusRef.current === "loading", []);
+  return { canvas, loadScene, onChange, saveNow, status, message, isSaved };
 }

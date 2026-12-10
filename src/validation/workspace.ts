@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canvasAssetRule, uploadPurposes, workspaceItemKinds, workspaceRefTypes, type UploadPurpose } from "@/lib/workspace";
+import { assetRule, uploadPurposes, workspaceItemKinds, workspaceRefTypes, type UploadPurpose } from "@/lib/workspace";
 import { tags, uuidSchema, versionSchema } from "./common";
 
 const oneLine = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\r\n\t/\\]+$/, "Use one line without slashes.");
@@ -51,7 +51,7 @@ export const updateItemSchema = z.object({
     key: z.string().max(200),
     searchText: z.string().max(50_000).default(""),
     refs: z.array(refSchema).max(500).default([]),
-    // Canvas images presigned since the last save (uploaded or already stored), by SHA-256.
+    // Canvas images presigned since the last save, by SHA-256. Notes derive theirs on the server.
     assets: z.array(sha256).max(200).default([]),
   }).strict().optional(),
   previewKey: z.string().max(200).nullable().optional(),
@@ -61,10 +61,10 @@ export const purgeItemSchema = z.object({ id: uuidSchema, version: versionSchema
 
 const assetPresignSchema = z.object({
   itemId: uuidSchema,
-  purpose: z.literal("canvas-asset"),
+  purpose: z.literal("asset"),
   sha256,
-  contentType: z.enum(canvasAssetRule.types),
-  byteSize: z.number().int().positive().max(canvasAssetRule.maxBytes, `Keep images under ${canvasAssetRule.maxBytes / 1024 / 1024} MB.`),
+  contentType: z.enum(assetRule.types),
+  byteSize: z.number().int().positive().max(assetRule.maxBytes, `Keep images under ${assetRule.maxBytes / 1024 / 1024} MB.`),
 }).strict();
 
 const itemPresignSchema = z.object({
@@ -84,6 +84,7 @@ const itemPresignSchema = z.object({
 });
 
 export const presignSchema = z.union([assetPresignSchema, itemPresignSchema]);
+export const assetParams = z.object({ sha256 });
 export const assetUrlsSchema = z.object({ hashes: z.array(sha256).min(1).max(200) }).strict();
 
 export const workspaceSearchSchema = z.string().nullable().transform((query) => query?.trim().slice(0, 100) ?? "");

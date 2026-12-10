@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { authorizeAdminRead, authorizeAdminWrite } from "@/lib/http/admin";
 import { apiError, defineRoute, emptyNotFound, HttpError, invalidRequest, readJson } from "@/lib/http/route";
 import { itemResponse } from "@/lib/workspace-responses";
-import { itemForClient, itemMetadata, verifyAssets, verifyUpload } from "@/lib/workspace-storage";
+import { analyzeNoteUpload, itemForClient, itemMetadata, verifyAssets, verifyUpload } from "@/lib/workspace-storage";
 import { drainObjectDeletesQuietly } from "@/repositories/storage-cleanup";
 import { workspaceRepository, type ItemPatch } from "@/repositories/workspace";
 import { itemPatchRequest, purgeItemSchema, workspaceIdParams } from "@/validation/workspace";
@@ -43,9 +43,14 @@ export const PATCH = defineRoute({
     const upload = content.key === item.contentKey
       ? { key: content.key, byteSize: item.byteSize, contentType: item.mimeType ?? "application/octet-stream" }
       : await verifyUpload(item, "content", content.key);
-    if (content.assets.length && item.kind !== "canvas") throw new HttpError("Only canvases have images.", 400);
-    const assetKeys = await verifyAssets(content.assets);
-    uploads.content = { ...upload, searchText: content.searchText, refs: content.refs, assetKeys };
+    if (item.kind === "note") {
+      // Notes are indexed from what was stored, never from what the client claims.
+      const derived = await analyzeNoteUpload(upload.key);
+      uploads.content = { ...upload, searchText: derived.searchText, refs: derived.refs, assetKeys: await verifyAssets(derived.assets) };
+    } else {
+      if (content.assets.length && item.kind !== "canvas") throw new HttpError("Only canvases and notes have images.", 400);
+      uploads.content = { ...upload, searchText: content.searchText, refs: content.refs, assetKeys: await verifyAssets(content.assets) };
+    }
   }
   if (previewKey !== undefined && previewKey !== item.previewKey) {
     uploads.preview = previewKey === null ? null : await verifyUpload(item, "preview", previewKey);

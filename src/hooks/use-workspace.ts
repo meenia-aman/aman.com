@@ -83,10 +83,17 @@ export function useWorkspaceState(initialTree: TreeJson) {
 
   const version = useCallback((id: string) => versions.current.get(id) ?? items.get(id)?.version ?? 1, [items]);
 
-  const updateItem = useCallback(async (id: string, patch: Record<string, unknown>) => {
-    const saved = await patchItem(id, { ...patch, version: version(id) });
-    versions.current.set(id, saved.version);
-    return saved;
+  // Saves to one item run one at a time, so a rename and an autosave from this tab never conflict.
+  const queues = useRef(new Map<string, Promise<unknown>>());
+  const updateItem = useCallback((id: string, patch: Record<string, unknown>) => {
+    const run = async () => {
+      const saved = await patchItem(id, { ...patch, version: version(id) });
+      versions.current.set(id, saved.version);
+      return saved;
+    };
+    const next = (queues.current.get(id) ?? Promise.resolve()).then(run, run);
+    queues.current.set(id, next.catch(() => undefined));
+    return next;
   }, [version]);
 
   const actions = useMemo(() => ({

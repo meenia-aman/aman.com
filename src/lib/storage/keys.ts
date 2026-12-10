@@ -23,6 +23,7 @@ export function workspaceItemPrefix(kind: keyof typeof workspaceDirs, itemId: st
   return `workspace/${workspaceDirs[kind]}/${itemId}/`;
 }
 
-export function canvasAssetKey(sha256: string) {
-  return `workspace/excalidraw-assets/${sha256}`;
+/** Images pasted into canvases and notes, stored once per SHA-256 and shared. */
+export function assetKey(sha256: string) {
+  return `workspace/assets/${sha256}`;
 }

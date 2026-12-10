@@ -42,9 +42,9 @@ export async function uploadObject(itemId: string, purpose: UploadPurpose, blob:
 }
 
 /** Uploads a canvas image once per SHA-256. Resolves when R2 has it. */
-export async function uploadCanvasAsset(itemId: string, sha256: string, blob: Blob) {
+export async function uploadAsset(itemId: string, sha256: string, blob: Blob) {
   const presign = await workspaceApi<PresignJson>("/api/admin/storage/presign", "POST", {
-    itemId, purpose: "canvas-asset", sha256, contentType: blob.type, byteSize: blob.size,
+    itemId, purpose: "asset", sha256, contentType: blob.type, byteSize: blob.size,
   });
   if (!presign.exists) await putToR2(presign, blob, true);
 }

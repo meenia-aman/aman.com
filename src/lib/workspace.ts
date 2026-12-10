@@ -22,10 +22,10 @@ export const uploadPurposes = {
 export type UploadPurpose = keyof typeof uploadPurposes;
 
 /**
- * Images pasted into a canvas are stored once per SHA-256 hash and shared between canvases.
- * The scene keeps only the hash, so it stays small.
+ * Images pasted into canvases and notes are stored once per SHA-256 hash and shared.
+ * Scenes and notes keep only the hash, so they stay small.
  */
-export const canvasAssetRule = {
+export const assetRule = {
   types: ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"],
   maxBytes: 10 * megabyte,
 } as const;
@@ -37,14 +37,14 @@ export const pendingUploadTtlMs = 24 * 60 * 60 * 1000;
 export type FolderJson = { id: string; parentId: string | null; name: string; sortOrder: number; updatedAt: string };
 export type ItemSummaryJson = {
   id: string; folderId: string | null; kind: WorkspaceItemKind; title: string; pinned: boolean; sortOrder: number;
-  version: number; updatedAt: string;
+  version: number; hasPreview: boolean; updatedAt: string;
 };
 export type TreeJson = { folders: FolderJson[]; items: ItemSummaryJson[] };
 export type ItemJson = ItemSummaryJson & {
   fileName: string | null; mimeType: string | null; byteSize: number; tags: string[];
   archivedAt: string | null; createdAt: string; hasContent: boolean; hasPreview: boolean;
 };
-export type ItemWithUrlsJson = Omit<ItemJson, "hasContent" | "hasPreview"> & { contentUrl: string | null; previewUrl: string | null };
+export type ItemWithUrlsJson = Omit<ItemJson, "hasContent"> & { contentUrl: string | null; previewUrl: string | null };
 export type SearchResultJson = ItemSummaryJson & { snippet: string };
 export type BacklinkJson = { sourceItemId: string; title: string; kind: WorkspaceItemKind; targetBlockId: string | null; refType: WorkspaceRefType };
 export type PresignJson = { objectKey: string; uploadUrl?: string; headers?: Record<string, string>; exists?: boolean };

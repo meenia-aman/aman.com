@@ -9,7 +9,7 @@ import { claimPendingUploads, claimSharedUploads, enqueueObjectDeletes, type Tra
 export type WorkspaceFolder = { id: string; parentId: string | null; name: string; sortOrder: number; updatedAt: Date };
 export type WorkspaceItemSummary = {
   id: string; folderId: string | null; kind: WorkspaceItemKind; title: string; pinned: boolean; sortOrder: number;
-  version: number; updatedAt: Date;
+  version: number; hasPreview: boolean; updatedAt: Date;
 };
 export type WorkspaceItem = WorkspaceItemSummary & {
   contentKey: string | null; previewKey: string | null; fileName: string | null; mimeType: string | null;
@@ -45,7 +45,7 @@ const folderColumns = {
 const summaryColumns = {
   id: workspaceItems.id, folderId: workspaceItems.folderId, kind: workspaceItems.kind, title: workspaceItems.title,
   pinned: workspaceItems.pinned, sortOrder: workspaceItems.sortOrder, version: workspaceItems.version,
-  updatedAt: workspaceItems.updatedAt,
+  hasPreview: sql<boolean>`${workspaceItems.previewKey} is not null`, updatedAt: workspaceItems.updatedAt,
 };
 const itemColumns = {
   ...summaryColumns,

@@ -7,8 +7,13 @@ import { useEffect, useState } from "react";
 import { folderPath, useWorkspace } from "@/hooks/use-workspace";
 import type { ItemJson } from "@/lib/workspace";
 import { Button } from "../ui/button";
+import { Backlinks } from "./backlinks";
 import { FileView } from "./file-view";
 import { ItemIcon, kindLabels } from "./item-icon";
+
+const NoteEditor = dynamic(() => import("./note/note-editor").then((module) => module.NoteEditor), {
+  ssr: false, loading: () => <p className="muted" role="status">Loading editor…</p>,
+});
 
 const CanvasEditor = dynamic(() => import("./canvas-editor").then((module) => module.CanvasEditor), {
   ssr: false, loading: () => <p className="drawing-loading workspace-canvas-loading" role="status">Loading Excalidraw…</p>,
@@ -90,7 +95,8 @@ export function ItemView({ initial }: { initial: ItemJson }) {
         </div>
       ) : item.kind === "canvas" ? <CanvasEditor itemId={item.id} hasContent={item.hasContent} />
         : item.kind === "file" ? <FileView item={item} onChange={setItem} />
-          : <p className="empty-state">The block editor for notes is the next step (Phase 4). This note keeps its title and tags until then.</p>}
+          : <NoteEditor item={{ ...item, title }} />}
+      <Backlinks itemId={item.id} />
     </article>
   );
 }

@@ -1,11 +1,13 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { pendingObjectKeys } from "@/repositories/storage-cleanup";
+import { parseNoteDocument } from "@/validation/blocks";
 import type { VerifiedUpload, WorkspaceItem } from "@/repositories/workspace";
+import { analyzeNote } from "./blocks/document";
 import { HttpError } from "./http/route";
-import { canvasAssetKey, workspaceItemPrefix, workspaceObjectKey } from "./storage/keys";
+import { assetKey, workspaceItemPrefix, workspaceObjectKey } from "./storage/keys";
 import { getObjectBytes, headObject, presignGet } from "./storage/r2";
-import { canvasAssetRule, uploadPurposes, type UploadPurpose, type WorkspaceItemKind } from "./workspace";
+import { assetRule, uploadPurposes, type UploadPurpose, type WorkspaceItemKind } from "./workspace";
 
 type Field = "content" | "preview";
 
@@ -45,35 +47,44 @@ export async function verifyUpload(item: Pick<WorkspaceItem, "id" | "kind">, fie
 }
 
 /**
- * Confirms canvas images exist and are allowed images. Images still pending since their upload
- * are downloaded once and hashed, because R2 does not check the SHA-256 in the key. Returns their keys.
+ * Checks images uploaded since they were presigned: each must exist, be an allowed image, and
+ * match the SHA-256 in its key, which R2 does not check. Images committed earlier were checked
+ * then. Returns the pending keys for the commit to claim.
  */
 export async function verifyAssets(hashes: string[]) {
-  const unique = [...new Set(hashes)];
-  const keys = unique.map(canvasAssetKey);
-  if (!keys.length) return keys;
+  const keys = [...new Set(hashes)].map(assetKey);
   const pending = await pendingObjectKeys(keys);
-  const types: readonly string[] = canvasAssetRule.types;
-  await Promise.all(unique.map(async (hash, index) => {
-    const key = keys[index];
+  const types: readonly string[] = assetRule.types;
+  await Promise.all([...pending].map(async (key) => {
     const head = await headObject(key);
-    if (!head) throw new HttpError("A canvas image upload was not found. Save again.", 409);
-    if (head.byteSize > canvasAssetRule.maxBytes || !types.includes(head.contentType ?? "")) {
-      throw new HttpError("A canvas image is not an allowed image.", 400);
+    if (!head) throw new HttpError("An image upload was not found. Save again.", 409);
+    if (head.byteSize > assetRule.maxBytes || !types.includes(head.contentType ?? "")) {
+      throw new HttpError("An image is not an allowed image type or is too large.", 400);
     }
-    if (!pending.has(key)) return;
     const bytes = await getObjectBytes(key);
-    if (!bytes || createHash("sha256").update(bytes).digest("hex") !== hash) {
-      throw new HttpError("A canvas image does not match its hash. Paste it again.", 400);
+    if (!bytes || createHash("sha256").update(bytes).digest("hex") !== key.slice(key.lastIndexOf("/") + 1)) {
+      throw new HttpError("An image does not match its hash. Paste it again.", 400);
     }
   }));
-  return keys;
+  return [...pending];
+}
+
+/** Reads an uploaded note from R2 and derives its search text, references, and images. */
+export async function analyzeNoteUpload(key: string) {
+  const bytes = await getObjectBytes(key);
+  const note = bytes && parseNoteDocument(Buffer.from(bytes).toString("utf8"));
+  if (!note) throw new HttpError("The note content is not a valid note document.", 400);
+  try {
+    return analyzeNote(note.doc);
+  } catch {
+    throw new HttpError("The note is nested too deeply.", 400);
+  }
 }
 
 /** Signed read URLs for canvas images, by SHA-256. */
 export async function assetUrls(hashes: string[]) {
   const unique = [...new Set(hashes)];
-  const urls = await Promise.all(unique.map((hash) => presignGet(canvasAssetKey(hash), 300, { cacheControl: "private, max-age=300" })));
+  const urls = await Promise.all(unique.map((hash) => presignGet(assetKey(hash), 300, { cacheControl: "private, max-age=300" })));
   return Object.fromEntries(unique.map((hash, index) => [hash, urls[index]]));
 }
 
@@ -104,7 +115,7 @@ export async function itemForClient(item: WorkspaceItem) {
     }) : null,
     previewKey ? presignGet(previewKey, readTtlSeconds, options) : null,
   ]);
-  return { ...rest, contentUrl, previewUrl };
+  return { ...rest, contentUrl, previewUrl, hasPreview: Boolean(previewKey) };
 }
 
 export function itemMetadata(item: WorkspaceItem) {
