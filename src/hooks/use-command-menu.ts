@@ -33,8 +33,9 @@ export function useCommandMenu() {
       setQuery("");
       setIndex(0);
       setOpen(true);
+      document.documentElement.classList.add("command-open");
       dialog.current?.showModal();
-      input.current?.focus();
+      input.current?.focus({ preventScroll: true });
     }
   }
 
@@ -80,6 +81,11 @@ export function useCommandMenu() {
   }
 
   function onInputKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      dialog.current?.close();
+      return;
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (results.length) setIndex((selected + (event.key === "ArrowDown" ? 1 : results.length - 1)) % results.length);
@@ -97,9 +103,12 @@ export function useCommandMenu() {
   }
 
   function close() {
+    document.documentElement.classList.remove("command-open");
     setOpen(false);
-    trigger.current?.focus();
+    trigger.current?.focus({ preventScroll: true });
   }
+
+  useEffect(() => () => document.documentElement.classList.remove("command-open"), []);
 
   return { dialog, input, trigger, open, query, results, selected, status: lookup.status, show, close, navigate, onInputKey, changeQuery, setIndex };
 }
