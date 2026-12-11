@@ -7,13 +7,19 @@ import { useCallback, useImperativeHandle, useRef, useState, type Ref } from "re
 import { drawingJson } from "@/lib/obsidian";
 import { maxSceneBytes } from "@/lib/article-media";
 
-export type DrawingHandle = { snapshot: () => Promise<{ image: Blob; scene: string }> };
+export type DrawingHandle = {
+  snapshot: () => Promise<{ image: Blob; scene: string }>;
+  /** The live editor once the scene has loaded, for callers that save scenes their own way. */
+  editor: () => ExcalidrawImperativeAPI | null;
+};
+/** Loads the scene to edit. Resolve `null` to start empty. */
+export type SceneLoader = () => Promise<Blob | null>;
 
-export function useDrawingCanvas({ sourceId, pastedDrawing, ref }: { sourceId?: string; pastedDrawing?: string; ref?: Ref<DrawingHandle> }) {
+export function useDrawingCanvas({ loadScene, pastedDrawing, ref }: { loadScene?: SceneLoader; pastedDrawing?: string; ref?: Ref<DrawingHandle> }) {
   const { resolvedTheme } = useTheme();
   const api = useRef<ExcalidrawImperativeAPI>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [loading, setLoading] = useState(Boolean(sourceId || pastedDrawing));
+  const [loading, setLoading] = useState(Boolean(loadScene || pastedDrawing));
   const [importing, setImporting] = useState(false);
   const importInProgress = useRef(false);
   const [paste, setPaste] = useState("");
@@ -25,15 +31,14 @@ export function useDrawingCanvas({ sourceId, pastedDrawing, ref }: { sourceId?: 
   }, []);
 
   async function readSource(): Promise<ExcalidrawInitialDataState | null> {
-    if (!sourceId && !pastedDrawing) return null;
+    if (!loadScene && !pastedDrawing) return null;
     try {
       if (pastedDrawing) {
         const blob = new Blob([drawingJson(pastedDrawing)], { type: "application/vnd.excalidraw+json" });
         return { ...await loadFromBlob(blob, null, null), scrollToContent: true };
       }
-      const response = await fetch(`/api/admin/media/${sourceId}`);
-      if (!response.ok) throw new Error("source unavailable");
-      return { ...await loadFromBlob(await response.blob(), null, null), scrollToContent: true };
+      const blob = await loadScene!();
+      return blob ? { ...await loadFromBlob(blob, null, null), scrollToContent: true } : null;
     } catch {
       setError("The editable drawing could not be loaded.");
       return null;
@@ -72,6 +77,7 @@ export function useDrawingCanvas({ sourceId, pastedDrawing, ref }: { sourceId?: 
   }
 
   useImperativeHandle(ref, () => ({
+    editor: () => (loading || importInProgress.current ? null : api.current),
     async snapshot() {
       const editor = api.current;
       const elements = editor?.getSceneElements();

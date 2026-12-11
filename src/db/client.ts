@@ -6,7 +6,9 @@ let client: ReturnType<typeof postgres> | undefined;
 export function database() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is required.");
-  client ??= postgres(url, { max: 5, idle_timeout: 20, connect_timeout: 10, prepare: false });
+  // Opening a connection to a distant database takes seconds (TLS and auth round trips), so idle
+  // connections are kept for 10 minutes instead of being reopened after every pause.
+  client ??= postgres(url, { max: 5, idle_timeout: 600, connect_timeout: 15, prepare: false });
   return drizzle(client);
 }
 

@@ -4,6 +4,7 @@ import { database } from "@/db/client";
 import { articleMedia, entries } from "@/db/schema";
 import type { Entry, EntryInput, Kind } from "@/lib/content-model";
 import type { EntrySummary } from "@/lib/queries";
+import { enqueueObjectDeletes } from "@/repositories/storage-cleanup";
 
 type Id = Pick<Entry, "id">;
 type AdminContent = Pick<Entry, "id" | "kind" | "slug" | "title" | "status" | "sortOrder" | "featured">;
@@ -18,6 +19,8 @@ export interface EntryRepository {
   create(data: EntryInput): Promise<Id | undefined>;
   update(id: string, version: number, data: EntryInput, mediaIds: string[]): Promise<Id | "missing-media" | undefined>;
   delete(id: string, version: number): Promise<Pick<Entry, "kind"> | undefined>;
+  /** Records the note an entry was imported from. Leaves the version alone so an open editor can still save. */
+  linkSource(id: string, sourceItemId: string): Promise<void>;
 }
 
 const summary = {
@@ -39,7 +42,11 @@ export const entryRepository: EntryRepository = {
     const [entry] = await database().select().from(entries).where(and(
       eq(entries.slug, slug), eq(entries.status, "published"), inArray(entries.kind, kinds), ne(entries.kind, "experience"),
     ));
-    return entry;
+    if (!entry) return undefined;
+    // Public pages never learn which private note an entry came from.
+    const published: Entry = { ...entry };
+    delete published.sourceItemId;
+    return published;
   },
 
   async listAdminContent() {
@@ -85,10 +92,20 @@ export const entryRepository: EntryRepository = {
     });
   },
 
-  async delete(id, version) {
-    const [entry] = await database().delete(entries)
-      .where(and(eq(entries.id, id), eq(entries.version, version), ne(entries.kind, "experience")))
-      .returning({ kind: entries.kind });
-    return entry;
+  async linkSource(id, sourceItemId) {
+    await database().update(entries).set({ sourceItemId }).where(eq(entries.id, id));
+  },
+
+  delete(id, version) {
+    return database().transaction(async (tx) => {
+      const objects = await tx.select({ imageKey: articleMedia.imageKey, sceneKey: articleMedia.sceneKey })
+        .from(articleMedia).where(eq(articleMedia.entryId, id));
+      const [entry] = await tx.delete(entries)
+        .where(and(eq(entries.id, id), eq(entries.version, version), ne(entries.kind, "experience")))
+        .returning({ kind: entries.kind });
+      // Media rows cascade with the entry; their R2 objects are removed after commit.
+      if (entry) await enqueueObjectDeletes(tx, objects.flatMap(({ imageKey, sceneKey }) => [imageKey, sceneKey]));
+      return entry;
+    });
   },
 };

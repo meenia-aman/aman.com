@@ -50,6 +50,16 @@ The content seed runs once per database and imports the profile, legacy content,
 2. Save the draft. Paste an Excalidraw scene or Obsidian drawing note into the Markdown editor to open the drawing tool, or use **Draw diagram**, then **Import drawing** or **Paste drawing**. Editable `.excalidraw` and Obsidian drawing Markdown with plain or compressed scene data work here.
 3. For a vault embed like `![[Delivery Flow.excalidraw.md]]`, select it under **Replace an Obsidian attachment** before adding or inserting the figure. Upload vault-local assets separately. For note links, use public Markdown URLs when the destination should be clickable on the site.
 
+### Write in Notes, then publish
+
+Notes (`/admin/notes`) is a private workspace for notes and Excalidraw canvases. To import a drawing into a note, choose **Import Excalidraw** in the toolbar or type `/Import Excalidraw`. It accepts `.excalidraw` files, Obsidian drawing notes, and Excalidraw PNG or SVG exports with scene data. The drawing becomes a canvas you can keep editing.
+
+When a note is ready, choose **Publish** and pick a Blog article, Knowledge note, or paper note. This creates a draft with the note's text, Mermaid diagrams, images, and canvases, then opens it for review. Nothing goes public until you publish the draft. From an article or note in the dashboard, **Import from notes** fills the body from a note. After you edit the note, **Update from note** imports it again. Embedded files and links to other notes stay private.
+
+### Let AI agents add content
+
+[AGENTS.md](AGENTS.md) explains the content model and the `npm run agent` CLI to Codex, Claude Code, Antigravity, and other agents. The CLI creates notes from Markdown, canvases from `.excalidraw` files, and drafts from Markdown or notes. It never publishes or deletes. Run `npm run agent -- help` for the commands.
+
 ### Draw and publish article figures
 
 1. Open an article, engineering note, or paper note in the dashboard. Save a new entry as a draft to enable **Article media**.
