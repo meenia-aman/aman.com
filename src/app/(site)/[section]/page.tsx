@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Rss, Search, SlidersHorizontal } from "lucide-react";
-import { EntryList, ProjectCards, RepositoryCard } from "@/components/entries";
+import { Search, SlidersHorizontal } from "lucide-react";
+import { EntryList, ProjectCards } from "@/components/entries";
 import { FilterSelect } from "@/components/filter-select";
 import { getPublished } from "@/lib/content";
 import { contentPathMatches } from "@/lib/queries";
@@ -28,29 +28,9 @@ function PageHeading({ section }: { section: Section }) {
   );
 }
 
-async function OpenSource() {
-  const entries = await getPublished(["project", "contribution"]);
-  const contributions = entries.filter((entry) => entry.kind === "contribution");
-  const repositories = entries.filter((entry) => entry.kind === "project" && entry.links.some((link) => {
-    try { return new URL(link.url).hostname === "github.com"; } catch { return false; }
-  }));
-  return (
-    <>
-      <PageHeading section="open-source" />
-      <section className="listing-section"><h2>Public repositories</h2>
-        {repositories.length ? <div className="project-grid">{repositories.map((entry) => <RepositoryCard key={entry.id} entry={entry} />)}</div> : <p className="muted">No repositories listed.</p>}
-      </section>
-      <section className="listing-section"><h2>Contributions</h2>
-        {contributions.length ? <EntryList entries={contributions} dated /> : <p className="muted">No contributions listed.</p>}
-      </section>
-    </>
-  );
-}
-
 export default async function SectionPage({ params, searchParams }: Props) {
   const [{ section }, search] = await Promise.all([params, searchParams]);
   if (!isSection(section)) notFound();
-  if (section === "open-source") return <OpenSource />;
 
   const entries = await getPublished(contentPathMatches(section));
   const showFilters = section !== "projects";
@@ -91,7 +71,6 @@ export default async function SectionPage({ params, searchParams }: Props) {
           {technologies.length > 0 && <FilterSelect name="tech" label="Filter by technology" menuLabel="Technology" options={techOptions} defaultValue={techValue} />}
           <Button type="submit" variant="outline"><SlidersHorizontal size={15} aria-hidden />Filter</Button>
           {(query || tag || type || category || tech) && <Link className="text-link" href={`/${section}`}>Clear filters</Link>}
-          {section === "writing" && <a className="text-link filter-rss" href="/feed.xml"><Rss size={16} aria-hidden /> RSS</a>}
         </form>
       )}
       {!filtered.length ? <p className="empty-state">{entries.length || query || tag || type || category || tech ? "No entries match these filters." : "No entries published yet."}</p>

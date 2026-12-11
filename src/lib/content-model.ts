@@ -1,5 +1,5 @@
 export const kinds = ["project", "article", "note", "paper", "contribution", "experience", "education"] as const;
-export const editableKinds = kinds.filter((kind) => kind !== "experience");
+export const editableKinds = kinds.filter((kind) => kind !== "experience" && kind !== "contribution");
 export const statuses = ["draft", "published", "archived"] as const;
 export const visuals = ["none", "webhook", "code", "messages", "terminal", "layers"] as const;
 export type Kind = (typeof kinds)[number];

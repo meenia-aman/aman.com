@@ -11,15 +11,15 @@
 }
 
 [data-theme="dark"] {
-  --icon-blue: #70b8ff;
-  --icon-violet: #be9aff;
-  --icon-teal: #54dacc;
-  --icon-amber: #ffb65f;
-  --icon-rose: #ff819f;
-  --icon-green: #76df9a;
-  --icon-filled-button: #6c380c;
-  --brand-lightness-min: .71;
-  --brand-lightness-max: .79;
+  --icon-blue: #7aaee6;
+  --icon-violet: #b395eb;
+  --icon-teal: #5ec4b8;
+  --icon-amber: #e5a965;
+  --icon-rose: #e5849c;
+  --icon-green: #72c991;
+  --icon-filled-button: #522c12;
+  --brand-lightness-min: .68;
+  --brand-lightness-max: .76;
 }
 
 svg.lucide { color: var(--glyph-color, var(--icon-blue)); }

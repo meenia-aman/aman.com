@@ -11,7 +11,6 @@ const pages: Result[] = [
   { title: "Projects", group: "Page", href: "/projects" },
   { title: "Blog", group: "Page", href: "/writing" },
   { title: "Knowledge", group: "Page", href: "/knowledge" },
-  { title: "Open source", group: "Page", href: "/open-source" },
   { title: "Resume", group: "Page", href: "/resume" },
 ];
 

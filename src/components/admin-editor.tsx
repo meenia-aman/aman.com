@@ -19,6 +19,8 @@ export function EntryEditor({ siteOrigin, entry, initialMedia, startArticle = fa
     importState, importMarkdownFile, pastedDrawing, pasteMarkdown, insertMedia, updateBody, clearDrawing, removeMedia,
   } = useEntryEditor(entry, initialMedia, startArticle);
 
+  const kindOptions = entry?.kind === "contribution" ? [...editableKinds, "contribution" as const] : editableKinds;
+
   return (
     <form className="editing-form" action={action} aria-busy={pending}>
       {values.kind !== "project" && <input type="hidden" name="visual" value={values.visual} />}
@@ -30,7 +32,7 @@ export function EntryEditor({ siteOrigin, entry, initialMedia, startArticle = fa
         <Field name="title" label="Title" error={errors?.title}><input {...field("title")} required maxLength={120} /></Field>
         <Field name="slug" label="URL slug" error={errors?.slug}><input {...field("slug")} required maxLength={96} pattern="[a-z0-9]+(-[a-z0-9]+)*" /></Field>
         {startArticle ? <input type="hidden" name="kind" value="article" /> : <Field name="kind" label="Content type" error={errors?.kind}>
-          <select {...field("kind")}>{editableKinds.map((kind) => <option key={kind} value={kind}>{categories[kind].label}</option>)}</select>
+          <select {...field("kind")}>{kindOptions.map((kind) => <option key={kind} value={kind}>{categories[kind].label}</option>)}</select>
         </Field>}
         <Field name="status" label="Publication status" error={errors?.status}>
           <select {...field("status")}>{statuses.map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}</select>
