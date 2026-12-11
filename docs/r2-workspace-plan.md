@@ -160,17 +160,38 @@ Notes use TipTap 3 (MIT), which installs cleanly on React 19.
 
 **Server-side indexing.** When a note is committed, the server reads it back from R2, validates the structure (at most 64 levels deep and 200,000 nodes), and derives the search text, backlinks, and image list itself. It ignores any `searchText` or `refs` the client sends for notes. Item pages list backlinks under "Referenced in".
 
-## Phase 5: publish bridge (needs approval)
+## Phase 5: publish bridge (done)
 
-A "Publish to Knowledge / Blog" action will:
+A note becomes a Blog or Knowledge entry in two ways, and neither publishes anything:
 
-1. Compile the note to Markdown.
-2. Copy referenced images and canvas previews into `article_media`.
-3. Create or update the linked `entries` row.
+- **From a note:** **Publish → New … draft** saves the note, then `POST /api/admin/workspace/items/[id]/publish` with `{ kind }` creates a draft entry, fills it, and opens it.
+- **From an entry:** **Import from notes** calls `POST /api/admin/entries/[id]/import-note` with `{ itemId }`. The response holds the Markdown and the entry's media. The editor puts the Markdown in the body for the admin to review and save. **Update from note** imports the entry's linked note again.
 
-Embeds of unpublished notes will be flattened or dropped, so publishing never exposes private content. This touches the public site, so it ships separately.
+How it works (`src/lib/note-publish.ts`, `src/lib/blocks/to-markdown.ts`):
 
-Also deferred: deleting shared images that no saved canvas or note references.
+1. The server reads the note and any embedded notes (up to three levels and 50 notes) from R2.
+2. Images and canvas previews are converted to WebP and copied into `article_media`. Each copy records `source_key` (`asset:<sha256>` or `canvas:<previewKey>`), so importing again reuses it. A canvas also keeps its editable scene when it fits in 2 MB with its images inlined.
+3. The note compiles to Markdown the public renderer supports. Embedded notes are inlined. Embedded files are left out, and links into `/admin` become plain text, so private content and URLs never reach the entry. Anything left out is returned as a warning.
+4. `entries.source_item_id` records the note an entry was imported from. Public queries never return it.
+
+Migration `0011` adds `entries.source_item_id` and `article_media.source_key`.
+
+Canvases also save once as soon as they open if they have content but no preview, so canvases created outside the browser get a preview the first time they are opened.
+
+## Storage relay
+
+Some browsers can't reach R2 directly: a network or DNS that blocks `*.r2.cloudflarestorage.com`, an extension, or an origin the bucket's CORS policy doesn't list (such as `127.0.0.1:3000` or a LAN address). The first direct read or upload that fails without a response switches that tab to the relay for the rest of the session:
+
+- `PUT /api/admin/storage/relay` with `X-Object-Key` uploads a presigned object through the app. It accepts only pending keys, applies the purpose's type and size limits, checks image hashes, and never overwrites.
+- `?relay` on `/api/admin/workspace/items/[id]/content`, `/preview`, and `/api/admin/workspace/assets/[sha256]` streams the object instead of redirecting.
+
+Commits verify relayed uploads the same way as direct ones.
+
+## Agent CLI
+
+`npm run agent` lets AI agents and the terminal create notes from Markdown, canvases from `.excalidraw` files, and draft entries from Markdown or notes. It uses the same repositories, pending-upload claims, and image hash checks as the dashboard. It only updates drafts and never publishes or deletes. See [AGENTS.md](../AGENTS.md).
+
+Still deferred: deleting shared images that no saved canvas or note references.
 
 ## Verification for every phase
 

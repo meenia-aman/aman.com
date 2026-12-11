@@ -9,6 +9,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { createHash } from "node:crypto";
 
 type R2Config = { client: S3Client; bucket: string };
 
@@ -54,6 +55,45 @@ export async function getObjectBytes(key: string): Promise<Uint8Array | null> {
   try {
     const result = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     return result.Body ? await result.Body.transformToByteArray() : null;
+  } catch (error) {
+    if (error instanceof Error && error.name === "NoSuchKey") return null;
+    throw error;
+  }
+}
+
+/** An object's bytes as a web stream, for relaying it to the browser. Null if it doesn't exist. */
+export async function getObjectStream(key: string): Promise<{ body: ReadableStream<Uint8Array>; byteSize?: number; contentType?: string } | null> {
+  const { client, bucket } = r2();
+  try {
+    const result = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    if (!result.Body) return null;
+    return { body: result.Body.transformToWebStream() as ReadableStream<Uint8Array>, byteSize: result.ContentLength, contentType: result.ContentType };
+  } catch (error) {
+    if (error instanceof Error && error.name === "NoSuchKey") return null;
+    throw error;
+  }
+}
+
+/** Writes an object only if the key is unused, like a presigned create-only PUT. Returns false if it already exists. */
+export async function putObjectIfAbsent(key: string, body: Uint8Array, contentType: string): Promise<boolean> {
+  const { client, bucket } = r2();
+  try {
+    await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, IfNoneMatch: "*" }));
+    return true;
+  } catch (error) {
+    if (error instanceof Error && (error.name === "PreconditionFailed" || (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 412)) return false;
+    throw error;
+  }
+}
+
+/** SHA-256 of an object, streamed so large objects are never held in memory. Null if it doesn't exist. */
+export async function hashObject(key: string): Promise<string | null> {
+  const { client, bucket } = r2();
+  try {
+    const result = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const hash = createHash("sha256");
+    for await (const chunk of result.Body as AsyncIterable<Uint8Array>) hash.update(chunk);
+    return hash.digest("hex");
   } catch (error) {
     if (error instanceof Error && error.name === "NoSuchKey") return null;
     throw error;

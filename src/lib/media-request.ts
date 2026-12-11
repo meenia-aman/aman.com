@@ -27,7 +27,8 @@ async function mediaForm(request: Request) {
   }
 }
 
-function drawingContext(source: string | null) {
+/** Text labels and arrow connections from an Excalidraw scene, for AI briefs and alt text. */
+export function drawingContext(source: string | null) {
   if (!source) return [];
   if (Buffer.byteLength(source) > maxSceneBytes) throw new HttpError("Keep the editable drawing under 2 MB.", 413);
   try {

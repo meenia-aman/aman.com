@@ -3,10 +3,10 @@
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-export type MenuAction = { label: string; icon?: ReactNode; onSelect: () => void; destructive?: boolean };
+export type MenuAction = { label: string; icon?: ReactNode; onSelect: (trigger: HTMLButtonElement) => void; destructive?: boolean };
 
-/** A compact action menu for a tree row. Closes on Escape, outside clicks, and selection. */
-export function RowMenu({ label, actions }: { label: string; actions: MenuAction[] }) {
+/** A compact action menu for a tree row or toolbar. Closes on Escape, outside clicks, and selection. */
+export function RowMenu({ label, actions, trigger }: { label: string; actions: MenuAction[]; trigger?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -37,9 +37,9 @@ export function RowMenu({ label, actions }: { label: string; actions: MenuAction
 
   return (
     <div ref={root} className="row-menu" onKeyDown={onKeyDown}>
-      <button ref={button} type="button" className="row-menu-trigger" aria-label={label} aria-haspopup="menu"
-        aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
-        <MoreHorizontal size={15} aria-hidden />
+      <button ref={button} type="button" className={trigger ? "row-menu-trigger row-menu-trigger-text" : "row-menu-trigger"}
+        aria-label={trigger ? undefined : label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
+        {trigger ?? <MoreHorizontal size={15} aria-hidden />}
       </button>
       {open && (
         <div id={id} role="menu" className="row-menu-list" aria-label={label}>
@@ -47,7 +47,7 @@ export function RowMenu({ label, actions }: { label: string; actions: MenuAction
             <button key={action.label} type="button" role="menuitem" data-destructive={action.destructive || undefined}
               onClick={() => {
                 setOpen(false);
-                action.onSelect();
+                if (button.current) action.onSelect(button.current);
               }}>
               {action.icon}{action.label}
             </button>

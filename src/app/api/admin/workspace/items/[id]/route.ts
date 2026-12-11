@@ -46,10 +46,10 @@ export const PATCH = defineRoute({
     if (item.kind === "note") {
       // Notes are indexed from what was stored, never from what the client claims.
       const derived = await analyzeNoteUpload(upload.key);
-      uploads.content = { ...upload, searchText: derived.searchText, refs: derived.refs, assetKeys: await verifyAssets(derived.assets) };
+      uploads.content = { ...upload, searchText: derived.searchText, refs: derived.refs, newAssets: await verifyAssets(derived.assets) };
     } else {
       if (content.assets.length && item.kind !== "canvas") throw new HttpError("Only canvases and notes have images.", 400);
-      uploads.content = { ...upload, searchText: content.searchText, refs: content.refs, assetKeys: await verifyAssets(content.assets) };
+      uploads.content = { ...upload, searchText: content.searchText, refs: content.refs, newAssets: await verifyAssets(content.assets) };
     }
   }
   if (previewKey !== undefined && previewKey !== item.previewKey) {

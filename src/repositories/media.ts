@@ -14,6 +14,8 @@ type MediaUpload = Pick<ArticleMedia, "alt" | "caption" | "sceneContext"> & {
   image?: MediaImage;
   imageSource: string | null;
   scene: string | null;
+  /** What a figure imported from the workspace was copied from, so a re-import can reuse it. */
+  sourceKey?: string;
 };
 /** `imageKey` is set for R2 rows; `image` is only returned for legacy rows that have not been backfilled. */
 type PublicAsset = { imageKey: string | null; image: Buffer | null; entryBody: string; entryStatus: Status; coverMediaId: string | null };
@@ -27,6 +29,7 @@ export interface MediaRepository {
   findCover(entryId: string, coverId: string): Promise<Cover | undefined>;
   findScene(id: string): Promise<string | null | undefined>;
   findImage(id: string): Promise<PublicAsset | undefined>;
+  findBySource(entryId: string, sourceKeys: string[]): Promise<Map<string, ArticleMedia>>;
   upload(entryId: string, input: MediaUpload): Promise<UploadResult>;
   deleteIfUnused(id: string): Promise<"deleted" | "in-use" | "missing">;
 }
@@ -77,6 +80,13 @@ export const mediaRepository: MediaRepository = {
       entryBody: entries.body, entryStatus: entries.status, coverMediaId: entries.coverMediaId,
     }).from(articleMedia).innerJoin(entries, eq(articleMedia.entryId, entries.id)).where(eq(articleMedia.id, id));
     return asset;
+  },
+
+  async findBySource(entryId, sourceKeys) {
+    if (!sourceKeys.length) return new Map();
+    const rows = await database().select({ ...mediaColumns, sourceKey: articleMedia.sourceKey }).from(articleMedia)
+      .where(and(eq(articleMedia.entryId, entryId), inArray(articleMedia.sourceKey, sourceKeys)));
+    return new Map(rows.map(({ sourceKey, ...asset }) => [sourceKey!, asset]));
   },
 
   async upload(entryId, { image: uploaded, imageSource, scene, ...details }) {

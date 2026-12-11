@@ -1,11 +1,14 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useActionState, useRef, useState, type ChangeEvent, type ClipboardEvent } from "react";
 import { deleteEntry, saveEntry } from "@/app/admin/actions/entry";
 import { figureMarkdown, maxSceneBytes, mediaPath, supportsMedia, type ArticleMedia } from "@/lib/article-media";
 import type { Entry } from "@/lib/content-model";
 import { fieldProps, linkText, toSlug, type ControlEvent } from "@/lib/editor-fields";
 import { importNote, looksLikeDrawing, resolveVaultEmbed } from "@/lib/obsidian";
+import { publishKinds, type CompiledNoteJson, type PublishedNoteJson, type PublishKind } from "@/lib/publishing";
+import { workspaceApi } from "@/lib/workspace-client";
 
 export function useEntryEditor(entry: Entry | undefined, initialMedia: ArticleMedia[], startArticle: boolean) {
   const [state, action, pending] = useActionState(saveEntry.bind(null, entry?.id ?? null), {});
@@ -110,6 +113,48 @@ export function useEntryEditor(entry: Entry | undefined, initialMedia: ArticleMe
     });
   }
 
+  const router = useRouter();
+  const [notePicker, setNotePicker] = useState(false);
+  const canImportNote = (publishKinds as readonly string[]).includes(values.kind);
+
+  /**
+   * Fills the body from a workspace note. A saved entry gets the Markdown to review and save, with
+   * the note's images and canvases added to Article media. A new entry is created as a draft first.
+   */
+  async function importFromNote(itemId: string) {
+    const request = ++importRequest.current;
+    try {
+      if (!entry) {
+        const typed = values.title.trim() || values.summary.trim() || values.body.trim();
+        if (typed && !window.confirm("Create a new draft from the note? What you typed here will be discarded.")) return;
+        setImportState({ status: "loading" });
+        const created = await workspaceApi<PublishedNoteJson>(`/api/admin/workspace/items/${itemId}/publish`, "POST", { kind: values.kind as PublishKind });
+        if (created.warnings.length) {
+          setImportState({ status: "success", message: `Draft created. ${created.warnings.join(" ")}` });
+          window.setTimeout(() => router.push(`/admin/entries/${created.entryId}`), 4000);
+        } else {
+          router.push(`/admin/entries/${created.entryId}`);
+        }
+        return;
+      }
+      if (values.body.trim() && !window.confirm("Replace the current Markdown with the note?")) return;
+      setImportState({ status: "loading" });
+      const compiled = await workspaceApi<CompiledNoteJson>(`/api/admin/entries/${entry.id}/import-note`, "POST", { itemId });
+      if (request !== importRequest.current) return;
+      setMedia(compiled.media);
+      setValues((old) => ({
+        ...old,
+        body: compiled.markdown,
+        title: old.title || compiled.note.title.slice(0, 120),
+        summary: old.summary || compiled.note.summary,
+        tags: old.tags || compiled.note.tags.join(", "),
+      }));
+      setImportState({ status: "success", message: [`Imported “${compiled.note.title}”. Review it, then save.`, ...compiled.warnings].join(" ") });
+    } catch (error) {
+      if (request === importRequest.current) setImportState({ status: "error", message: error instanceof Error ? error.message : "The note could not be imported." });
+    }
+  }
+
   const sizes = Object.fromEntries(media.map(({ id, width, height }) => [id, { width, height }]));
 
   function importMarkdownFile(event: ChangeEvent<HTMLInputElement>) {
@@ -132,6 +177,7 @@ export function useEntryEditor(entry: Entry | undefined, initialMedia: ArticleMe
   return {
     state, action, pending, values, errors, field, markdown, filePicker, media, sizes, featured, setFeatured,
     importState, importMarkdownFile, pastedDrawing, pasteMarkdown, insertMedia,
+    notePicker, setNotePicker, canImportNote, importFromNote,
     updateBody: (event: ChangeEvent<HTMLTextAreaElement>) => update(event),
     clearDrawing: () => setPastedDrawing(undefined),
     removeMedia: (id: string) => setMedia((current) => current.filter((asset) => asset.id !== id)),

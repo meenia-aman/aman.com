@@ -49,7 +49,8 @@ export type EntryInput = {
   coverMediaId: string | null;
 };
 
-export type Entry = EntryInput & { id: string; version: number };
+/** `sourceItemId` is the workspace note the entry was last imported from, for admin pages only. */
+export type Entry = EntryInput & { id: string; version: number; sourceItemId?: string | null };
 
 export type WorkInput = {
   slug: string;

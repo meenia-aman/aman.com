@@ -3,7 +3,7 @@
 import { Download, ExternalLink, FileUp, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { formatBytes, itemObjectPath, uploadObject, WorkspaceApiError } from "@/lib/workspace-client";
+import { formatBytes, itemObjectPath, relayedPath, retryImageThroughRelay, uploadObject, WorkspaceApiError } from "@/lib/workspace-client";
 import { uploadPurposes, type ItemJson } from "@/lib/workspace";
 import { Button } from "../ui/button";
 
@@ -48,7 +48,7 @@ export function FileView({ item, onChange }: { item: ItemJson; onChange: (item: 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for the file handed over by the sidebar.
   }, []);
 
-  const url = `${itemObjectPath(item.id, "content")}?v=${revision}`;
+  const url = relayedPath(`${itemObjectPath(item.id, "content")}?v=${revision}`);
   return (
     <section className="workspace-file" aria-label="File">
       {item.hasContent ? (
@@ -65,7 +65,7 @@ export function FileView({ item, onChange }: { item: ItemJson; onChange: (item: 
           </div>
           {item.mimeType && previewable.test(item.mimeType) && (
             // eslint-disable-next-line @next/next/no-img-element -- a private signed image, not an optimizable asset.
-            <img className="workspace-file-preview" src={url} alt={item.title} />
+            <img className="workspace-file-preview" src={url} alt={item.title} onError={(event) => void retryImageThroughRelay(event.currentTarget)} />
           )}
         </>
       ) : (

@@ -15,10 +15,13 @@ export function Backlinks({ itemId }: { itemId: string }) {
   const [links, setLinks] = useState<BacklinkJson[] | null>(null);
   useEffect(() => {
     let cancelled = false;
-    workspaceApi<BacklinkJson[]>(`/api/admin/workspace/items/${itemId}/backlinks`)
+    // A newer load or unmount cancels this request instead of just ignoring its answer.
+    const controller = new AbortController();
+    workspaceApi<BacklinkJson[]>(`/api/admin/workspace/items/${itemId}/backlinks`, "GET", undefined, { signal: controller.signal })
       .then((result) => { if (!cancelled) setLinks(result); }, () => { if (!cancelled) setLinks([]); });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [itemId]);
 

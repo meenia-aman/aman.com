@@ -4,17 +4,19 @@ import { ArrowLeft, Search, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { NoteNode } from "@/lib/blocks/document";
-import { workspaceApi } from "@/lib/workspace-client";
+import { fetchSigned, itemObjectPath, workspaceApi } from "@/lib/workspace-client";
+import { workspaceRequestMessage } from "@/lib/workspace-request-error";
 import type { ItemWithUrlsJson, SearchResultJson, WorkspaceItemKind } from "@/lib/workspace";
 import { Button } from "../../ui/button";
 import { ItemIcon, kindLabels } from "../item-icon";
+import { ListSkeleton, LoadError } from "../skeleton";
 
-export type PickerMode = "embed" | "canvas" | "link";
+export type PickerMode = "embed" | "canvas" | "link" | "note";
 export type Picked = { item: SearchResultJson; blockId: string | null };
 type BlockOption = { id: string; label: string; type: string; depth: number };
 
-const titles: Record<PickerMode, string> = { embed: "Embed a note, block, canvas, or file", canvas: "Show a canvas", link: "Link to an item" };
-const kindsFor: Record<PickerMode, WorkspaceItemKind[]> = { embed: ["note", "canvas", "file"], canvas: ["canvas"], link: ["note", "canvas", "file"] };
+const titles: Record<PickerMode, string> = { embed: "Embed a note, block, canvas, or file", canvas: "Show a canvas", link: "Link to an item", note: "Import from a note" };
+const kindsFor: Record<PickerMode, WorkspaceItemKind[]> = { embed: ["note", "canvas", "file"], canvas: ["canvas"], link: ["note", "canvas", "file"], note: ["note"] };
 const blockLabels: Record<string, string> = {
   paragraph: "Text", heading: "Heading", callout: "Callout", details: "Toggle", codeBlock: "Code", mermaid: "Mermaid",
   bulletList: "List", orderedList: "List", taskList: "To-dos", blockquote: "Quote", columns: "Columns", excalidraw: "Canvas", noteImage: "Image",
@@ -48,8 +50,10 @@ export function ItemPicker({ mode, excludeId, onPick, onClose }: { mode: PickerM
   const heading = useId();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResultJson[] | null>(null);
-  const [note, setNote] = useState<{ item: SearchResultJson; blocks: BlockOption[] | null } | null>(null);
+  const [note, setNote] = useState<{ item: SearchResultJson; blocks: BlockOption[] | null; error?: string } | null>(null);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const term = query.trim();
 
   useEffect(() => {
     if (!modal.current?.open) modal.current?.showModal();
@@ -57,19 +61,22 @@ export function ItemPicker({ mode, excludeId, onPick, onClose }: { mode: PickerM
 
   useEffect(() => {
     let cancelled = false;
+    // A newer load or unmount cancels this request instead of just ignoring its answer.
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const found = await workspaceApi<SearchResultJson[]>(`/api/admin/workspace/search?q=${encodeURIComponent(query.trim())}`);
+        const found = await workspaceApi<SearchResultJson[]>(`/api/admin/workspace/search?q=${encodeURIComponent(term)}`, "GET", undefined, { signal: controller.signal });
         if (!cancelled) setResults(found.filter((item) => item.id !== excludeId && kindsFor[mode].includes(item.kind)));
-      } catch {
-        if (!cancelled) setError("Search is unavailable right now.");
+      } catch (failure) {
+        if (!cancelled) setError(workspaceRequestMessage(failure, "Search is unavailable right now."));
       }
-    }, query ? 150 : 0);
+    }, term ? 150 : 0);
     return () => {
       cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
-  }, [query, mode, excludeId]);
+  }, [term, mode, excludeId, attempt]);
 
   async function choose(item: SearchResultJson) {
     if (mode !== "embed" || item.kind !== "note") {
@@ -78,13 +85,23 @@ export function ItemPicker({ mode, excludeId, onPick, onClose }: { mode: PickerM
       return;
     }
     // Notes can be embedded whole or by block.
-    setNote({ item, blocks: null });
+    const loading = { item, blocks: null };
+    setNote(loading);
     try {
-      const { contentUrl } = await workspaceApi<ItemWithUrlsJson>(`/api/admin/workspace/items/${item.id}`);
-      const doc = contentUrl ? (await (await fetch(contentUrl)).json() as { doc: NoteNode }).doc : { type: "doc" };
-      setNote({ item, blocks: blockOptions(doc) });
-    } catch {
-      setNote({ item, blocks: [] });
+      const { contentUrl, archivedAt } = await workspaceApi<ItemWithUrlsJson>(`/api/admin/workspace/items/${item.id}`);
+      if (archivedAt) throw new Error("This note is in the trash.");
+      let blocks: BlockOption[] = [];
+      if (contentUrl) {
+        const response = await fetchSigned(contentUrl, itemObjectPath(item.id, "content"));
+        if (!response.ok) throw new Error("The note’s blocks could not be loaded.");
+        const { doc } = await response.json() as { doc?: NoteNode };
+        if (doc?.type !== "doc") throw new Error("The note’s blocks could not be read.");
+        blocks = blockOptions(doc);
+      }
+      setNote((current) => current === loading ? { item, blocks } : current);
+    } catch (failure) {
+      const message = workspaceRequestMessage(failure, "The note’s blocks could not be loaded.");
+      setNote((current) => current === loading ? { ...loading, error: message } : current);
     }
   }
 
@@ -104,34 +121,46 @@ export function ItemPicker({ mode, excludeId, onPick, onClose }: { mode: PickerM
         {note ? (
           <>
             <Button type="button" variant="ghost" size="sm" className="item-picker-back" onClick={() => setNote(null)}><ArrowLeft aria-hidden />Back</Button>
-            <div className="item-picker-list" role="listbox" aria-label="Blocks">
+            <div className="item-picker-list" role="listbox" aria-label="Blocks" aria-busy={!note.error && note.blocks === null}>
               <button type="button" role="option" aria-selected={false} onClick={() => pickBlock(null)}>
                 <ItemIcon kind="note" /><span><strong>Whole note</strong></span>
               </button>
-              {note.blocks === null ? <p className="muted" role="status">Loading blocks…</p> : note.blocks.map((block) => (
+              {note.blocks?.map((block) => (
                 <button key={block.id} type="button" role="option" aria-selected={false} style={{ paddingLeft: `${10 + block.depth * 16}px` }} onClick={() => pickBlock(block.id)}>
                   <span className="item-picker-type">{block.type}</span><span>{block.label}</span>
                 </button>
               ))}
             </div>
+            {note.error ? <LoadError message={note.error} onRetry={() => void choose(note.item)} />
+              : note.blocks === null && <ListSkeleton label="Loading note blocks…" />}
           </>
         ) : (
           <>
             <label className="item-picker-search">
               <Search size={16} aria-hidden />
               <span className="sr-only">Search the workspace</span>
-              <input type="search" autoFocus value={query} maxLength={100} placeholder="Search by title, text, or tag" onChange={(event) => setQuery(event.target.value)} />
+              <input type="search" autoFocus value={query} maxLength={100} placeholder="Search by title, text, or tag" onChange={(event) => {
+                const value = event.target.value;
+                setQuery(value);
+                if (value.trim() !== term) {
+                  setResults(null);
+                  setError("");
+                }
+              }} />
             </label>
-            {error && <p className="field-error" role="alert">{error}</p>}
-            <div className="item-picker-list" role="listbox" aria-label="Results">
-              {results === null ? <p className="muted" role="status">Searching…</p>
-                : !results.length ? <p className="muted">No matching {mode === "canvas" ? "canvases" : "items"}.</p>
-                  : results.map((item) => (
+            <div className="item-picker-list" role="listbox" aria-label="Results" aria-busy={!error && results === null}>
+              {results?.map((item) => (
                     <button key={item.id} type="button" role="option" aria-selected={false} onClick={() => void choose(item)}>
                       <ItemIcon kind={item.kind} /><span><strong>{item.title}</strong><small>{kindLabels[item.kind]}</small></span>
                     </button>
                   ))}
             </div>
+            {error ? <LoadError message={error} onRetry={() => {
+              setResults(null);
+              setError("");
+              setAttempt((current) => current + 1);
+            }} /> : results === null ? <ListSkeleton label="Searching workspace…" />
+              : !results.length && <p className="muted">No matching {mode === "canvas" ? "canvases" : mode === "note" ? "notes" : "items"}.</p>}
           </>
         )}
       </div>

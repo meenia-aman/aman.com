@@ -19,6 +19,8 @@ export interface EntryRepository {
   create(data: EntryInput): Promise<Id | undefined>;
   update(id: string, version: number, data: EntryInput, mediaIds: string[]): Promise<Id | "missing-media" | undefined>;
   delete(id: string, version: number): Promise<Pick<Entry, "kind"> | undefined>;
+  /** Records the note an entry was imported from. Leaves the version alone so an open editor can still save. */
+  linkSource(id: string, sourceItemId: string): Promise<void>;
 }
 
 const summary = {
@@ -40,7 +42,11 @@ export const entryRepository: EntryRepository = {
     const [entry] = await database().select().from(entries).where(and(
       eq(entries.slug, slug), eq(entries.status, "published"), inArray(entries.kind, kinds), ne(entries.kind, "experience"),
     ));
-    return entry;
+    if (!entry) return undefined;
+    // Public pages never learn which private note an entry came from.
+    const published: Entry = { ...entry };
+    delete published.sourceItemId;
+    return published;
   },
 
   async listAdminContent() {
@@ -84,6 +90,10 @@ export const entryRepository: EntryRepository = {
         .returning({ id: entries.id });
       return entry;
     });
+  },
+
+  async linkSource(id, sourceItemId) {
+    await database().update(entries).set({ sourceItemId }).where(eq(entries.id, id));
   },
 
   delete(id, version) {

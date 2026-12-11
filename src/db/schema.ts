@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, customType, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, boolean, check, customType, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { kinds, statuses, visuals, type ContentLink, type Profile } from "../lib/content-model";
 import { workspaceItemKinds, workspaceRefTypes } from "../lib/workspace";
 
@@ -26,6 +26,8 @@ export const entries = pgTable("entries", {
   technologies: text().array().notNull().default(sql`'{}'::text[]`),
   takeaways: text().array().notNull().default(sql`'{}'::text[]`),
   coverMediaId: uuid("cover_media_id"),
+  // The workspace note this entry was last imported from. Admin-only; never shown publicly.
+  sourceItemId: uuid("source_item_id").references((): AnyPgColumn => workspaceItems.id, { onDelete: "set null" }),
   sortOrder: integer("sort_order").notNull().default(100),
   version: integer().notNull().default(1),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -63,6 +65,8 @@ export const articleMedia = pgTable("article_media", {
   sceneKey: text("scene_key"),
   sceneBytes: integer("scene_bytes"),
   sceneContext: text("scene_context").array().notNull().default(sql`'{}'::text[]`),
+  // What a figure imported from the workspace was copied from (`asset:<sha256>` or `canvas:<previewKey>`), so re-imports reuse it.
+  sourceKey: text("source_key"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index("article_media_entry").on(table.entryId, table.createdAt),
@@ -170,4 +174,14 @@ export const workspaceItemRefs = pgTable("workspace_item_refs", {
 }, (table) => [
   unique("workspace_item_refs_unique").on(table.sourceItemId, table.targetItemId, table.targetBlockId, table.refType).nullsNotDistinct(),
   index("workspace_item_refs_target").on(table.targetItemId),
+]);
+
+/** Images in workspace/assets/<sha256> whose bytes the server has hashed and checked. Shared by canvases and notes. */
+export const workspaceAssets = pgTable("workspace_assets", {
+  sha256: text().primaryKey(),
+  byteSize: integer("byte_size").notNull(),
+  mimeType: text("mime_type").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  check("workspace_assets_sha256_format", sql`${table.sha256} ~ '^[0-9a-f]{64}$'`),
 ]);

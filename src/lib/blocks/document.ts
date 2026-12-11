@@ -7,6 +7,18 @@ import type { WorkspaceRefType } from "../workspace";
 
 export const noteSchemaVersion = 1;
 export const maxNoteDepth = 64;
+export const maxNoteRefs = 500;
+export const maxNoteImages = 200;
+
+/** Every node and mark the editor understands. A stored note may use only these. */
+export const noteNodeTypes = new Set([
+  "doc", "text", "paragraph", "heading", "blockquote", "codeBlock", "hardBreak", "horizontalRule",
+  "bulletList", "orderedList", "listItem", "taskList", "taskItem",
+  "details", "detailsSummary", "detailsContent", "callout", "columns", "column",
+  "mermaid", "excalidraw", "embed", "noteImage",
+]);
+export const calloutVariants = ["note", "tip", "warning", "info"] as const;
+export const noteMarkTypes = new Set(["bold", "italic", "strike", "underline", "code", "highlight", "link"]);
 
 export type NoteNode = {
   type: string;
@@ -82,5 +94,5 @@ export function analyzeNote(doc: NoteNode) {
   });
 
   const searchText = parts.join("").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim().slice(0, 50_000);
-  return { searchText, refs: [...refs.values()].slice(0, 500), assets: [...assets].slice(0, 200) };
+  return { searchText, refs: [...refs.values()], assets: [...assets] };
 }

@@ -1,10 +1,10 @@
 import "server-only";
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { database } from "@/db/client";
-import { workspaceFolders, workspaceItemRefs, workspaceItems } from "@/db/schema";
+import { workspaceAssets, workspaceFolders, workspaceItemRefs, workspaceItems } from "@/db/schema";
 import type { WorkspaceItemKind, WorkspaceRefType } from "@/lib/workspace";
 import { postgresErrorCode } from "./postgres-error";
-import { claimPendingUploads, claimSharedUploads, enqueueObjectDeletes, type Transaction } from "./storage-cleanup";
+import { claimPendingUploads, enqueueObjectDeletes, type Transaction } from "./storage-cleanup";
 
 export type WorkspaceFolder = { id: string; parentId: string | null; name: string; sortOrder: number; updatedAt: Date };
 export type WorkspaceItemSummary = {
@@ -21,6 +21,9 @@ export type WorkspaceBacklink = {
   sourceItemId: string; title: string; kind: WorkspaceItemKind; targetBlockId: string | null; refType: WorkspaceRefType;
 };
 
+/** An image whose bytes the caller downloaded and hashed. Committing it records it in workspace_assets. */
+export type VerifiedAsset = { sha256: string; key: string; byteSize: number; mimeType: string };
+
 /** An object that exists in R2 under this item's prefix, checked by the caller with HeadObject. */
 export type VerifiedUpload = { key: string; byteSize: number; contentType: string };
 type ItemRef = { targetItemId: string; targetBlockId: string | null; refType: WorkspaceRefType };
@@ -29,7 +32,7 @@ export type FolderPatch = { name?: string; parentId?: string | null; sortOrder?:
 export type ItemPatch = {
   title?: string; folderId?: string | null; fileName?: string; tags?: string[]; pinned?: boolean;
   sortOrder?: number; archived?: boolean;
-  content?: VerifiedUpload & { searchText: string; refs: ItemRef[]; assetKeys: string[] };
+  content?: VerifiedUpload & { searchText: string; refs: ItemRef[]; newAssets: VerifiedAsset[] };
   preview?: VerifiedUpload | null;
 };
 
@@ -158,8 +161,13 @@ function updateItemInTransaction(id: string, version: number, { archived, conten
       if (preview) claimed.push(preview.key);
     }
     // Throwing rolls back the claims and any earlier writes in this transaction.
-    if (!(await claimPendingUploads(tx, claimed))) throw new RollBack("upload-expired");
-    if (!(await claimSharedUploads(tx, content?.assetKeys ?? []))) throw new RollBack("upload-expired");
+    // New images must still be pending: if a cleanup run deleted one, the save fails instead of saving a broken reference.
+    const newAssets = content?.newAssets ?? [];
+    if (!(await claimPendingUploads(tx, [...claimed, ...newAssets.map((asset) => asset.key)]))) throw new RollBack("upload-expired");
+    if (newAssets.length) {
+      await tx.insert(workspaceAssets).values(newAssets.map(({ sha256, byteSize, mimeType }) => ({ sha256, byteSize, mimeType })))
+        .onConflictDoNothing();
+    }
 
     const [item] = await tx.update(workspaceItems).set({
       ...values, version: sql`${workspaceItems.version} + 1`, updatedAt: new Date(),
@@ -263,6 +271,14 @@ export const workspaceRepository = {
       }).returning(itemColumns);
       return { status: "saved", item };
     });
+  },
+
+  /** The hashes among `hashes` that are verified images. */
+  async knownAssets(hashes: string[]): Promise<Set<string>> {
+    if (!hashes.length) return new Set();
+    const rows = await database().select({ sha256: workspaceAssets.sha256 }).from(workspaceAssets)
+      .where(inArray(workspaceAssets.sha256, hashes));
+    return new Set(rows.map(({ sha256 }) => sha256));
   },
 
   async findItem(id: string): Promise<WorkspaceItem | undefined> {

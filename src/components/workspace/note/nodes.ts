@@ -2,9 +2,9 @@ import { mergeAttributes, Node, type JSONContent } from "@tiptap/core";
 import { Details } from "@tiptap/extension-details";
 import { ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
 import type { ComponentType } from "react";
+import { calloutVariants } from "@/lib/blocks/document";
 import { CalloutView, EmbedView, ExcalidrawView, ImageView, MermaidView } from "./node-views";
 
-export const calloutVariants = ["note", "tip", "warning", "info"] as const;
 export type CalloutVariant = (typeof calloutVariants)[number];
 
 // Inputs inside atom node views (Mermaid source, image alt text) handle their own events.

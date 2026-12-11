@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { itemPath, workspaceApi } from "@/lib/workspace-client";
 import type { SearchResultJson } from "@/lib/workspace";
+import { workspaceRequestMessage } from "@/lib/workspace-request-error";
 
-type Lookup = { status: "loading" | "success" | "error"; results: SearchResultJson[] };
+type Lookup = { status: "loading" | "success"; results: SearchResultJson[] } | { status: "error"; results: SearchResultJson[]; message: string };
 
 /** ⌘P / Ctrl+P quick switcher over workspace search. */
 export function useWorkspaceSwitcher() {
@@ -16,6 +17,7 @@ export function useWorkspaceSwitcher() {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const [lookup, setLookup] = useState<Lookup>({ status: "loading", results: [] });
+  const [attempt, setAttempt] = useState(0);
 
   function show() {
     if (dialog.current?.open) return;
@@ -43,19 +45,22 @@ export function useWorkspaceSwitcher() {
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    // A newer load or unmount cancels this request instead of just ignoring its answer.
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const results = await workspaceApi<SearchResultJson[]>(`/api/admin/workspace/search?q=${encodeURIComponent(term)}`);
+        const results = await workspaceApi<SearchResultJson[]>(`/api/admin/workspace/search?q=${encodeURIComponent(term)}`, "GET", undefined, { signal: controller.signal });
         if (!cancelled) setLookup({ status: "success", results });
-      } catch {
-        if (!cancelled) setLookup({ status: "error", results: [] });
+      } catch (failure) {
+        if (!cancelled) setLookup({ status: "error", results: [], message: workspaceRequestMessage(failure, "Search is unavailable right now.") });
       }
     }, term ? 150 : 0);
     return () => {
       cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
-  }, [open, term]);
+  }, [open, term, attempt]);
 
   const results = lookup.results;
   const selected = Math.min(index, Math.max(results.length - 1, 0));
@@ -81,9 +86,20 @@ export function useWorkspaceSwitcher() {
 
   function changeQuery(value: string) {
     setQuery(value);
+    if (value.trim() === term) return;
     setIndex(0);
-    setLookup((current) => ({ ...current, status: "loading" }));
+    setLookup({ status: "loading", results: [] });
   }
 
-  return { dialog, input, open, query, results, selected, status: lookup.status, show, close: () => setOpen(false), navigate, onInputKey, changeQuery, setIndex };
+  function retry() {
+    input.current?.focus({ preventScroll: true });
+    setIndex(0);
+    setLookup({ status: "loading", results: [] });
+    setAttempt((current) => current + 1);
+  }
+
+  return {
+    dialog, input, open, query, results, selected, status: lookup.status, error: lookup.status === "error" ? lookup.message : "",
+    show, close: () => setOpen(false), navigate, onInputKey, changeQuery, setIndex, retry,
+  };
 }

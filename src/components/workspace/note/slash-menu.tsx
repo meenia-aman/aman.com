@@ -5,13 +5,13 @@ import { Extension, type Editor, type Range } from "@tiptap/core";
 import { ReactRenderer } from "@tiptap/react";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import {
-  ChevronRight, Code2, Columns2, Columns3, FileText, Heading1, Heading2, Heading3, Image as ImageIcon, Link2, List, ListChecks,
+  ChevronRight, Code2, Columns2, Columns3, FileText, FileUp, Heading1, Heading2, Heading3, Image as ImageIcon, Link2, List, ListChecks,
   ListOrdered, Minus, PenTool, Pilcrow, Quote, StickyNote, Workflow, type LucideIcon,
 } from "lucide-react";
 
 export type SlashAction =
   | "paragraph" | "heading1" | "heading2" | "heading3" | "bulletList" | "orderedList" | "taskList" | "toggle" | "callout"
-  | "quote" | "columns2" | "columns3" | "codeBlock" | "mermaid" | "newCanvas" | "existingCanvas" | "embed" | "linkNote" | "image" | "divider";
+  | "quote" | "columns2" | "columns3" | "codeBlock" | "mermaid" | "newCanvas" | "importCanvas" | "existingCanvas" | "embed" | "linkNote" | "image" | "divider";
 
 type SlashItem = { action: SlashAction; title: string; hint: string; keywords: string; icon: LucideIcon };
 
@@ -31,6 +31,7 @@ export const slashItems: SlashItem[] = [
   { action: "codeBlock", title: "Code", hint: "Code block, ``` with a language", keywords: "code snippet pre ```", icon: Code2 },
   { action: "mermaid", title: "Mermaid diagram", hint: "Diagram from text", keywords: "mermaid diagram flowchart sequence chart", icon: Workflow },
   { action: "newCanvas", title: "Excalidraw drawing", hint: "New canvas inside this note", keywords: "excalidraw draw canvas sketch diagram", icon: PenTool },
+  { action: "importCanvas", title: "Import Excalidraw", hint: ".excalidraw, Obsidian drawing, or PNG/SVG with scene", keywords: "excalidraw import upload drawing obsidian file", icon: FileUp },
   { action: "existingCanvas", title: "Existing canvas", hint: "Show a workspace canvas", keywords: "excalidraw canvas existing", icon: PenTool },
   { action: "embed", title: "Embed note or block", hint: "Live copy from another note", keywords: "embed transclude block reference include", icon: FileText },
   { action: "linkNote", title: "Link to note", hint: "Inline link, shows in backlinks", keywords: "link mention reference [[", icon: Link2 },
@@ -69,7 +70,7 @@ export const SlashCommand = Extension.create<{ onAction: (action: SlashAction, e
     return [Suggestion<SlashItem, SlashItem>({
       editor: this.editor,
       char: "/",
-      allow: ({ state, range }) => !state.doc.resolve(range.from).parent.type.spec.code,
+      allow: ({ state, range }) => this.editor.isEditable && !state.doc.resolve(range.from).parent.type.spec.code,
       items: ({ query }) => filterItems(query),
       command: ({ editor, range, props }) => this.options.onAction(props.action, editor, range),
       render: () => {

@@ -4,6 +4,11 @@ import { useCallback, useEffect, useId, useRef, useState, type FocusEvent, type 
 
 export type ArticleHeading = { id: string; text: string; depth: number };
 
+/** A heading by its element id, or by `data-id`, which is how workspace note blocks are marked. */
+function headingElement(id: string) {
+  return document.getElementById(id) ?? document.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+}
+
 export function useArticleOutline(headings: ArticleHeading[]) {
   const popoverId = useId();
   const rootRef = useRef<HTMLElement>(null);
@@ -55,7 +60,7 @@ export function useArticleOutline(headings: ArticleHeading[]) {
       if (lockedTargetRef.current) return;
 
       const elements = headings
-        .map((heading) => ({ id: heading.id, element: document.getElementById(heading.id) }))
+        .map((heading) => ({ id: heading.id, element: headingElement(heading.id) }))
         .filter((item): item is { id: string; element: HTMLElement } => item.element !== null);
 
       if (!elements.length) return;
@@ -94,16 +99,17 @@ export function useArticleOutline(headings: ArticleHeading[]) {
     };
 
     updateActive();
-    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    // Capturing on document also sees scrolling inside containers, such as the notes workspace pane.
+    document.addEventListener("scroll", scheduleUpdate, { passive: true, capture: true });
     window.addEventListener("resize", scheduleUpdate, { passive: true });
 
-    const prose = document.querySelector(".prose");
+    const prose = document.querySelector(".prose, .note-prose");
     const resizeObserver = prose ? new ResizeObserver(scheduleUpdate) : null;
     if (prose && resizeObserver) resizeObserver.observe(prose);
 
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", scheduleUpdate);
+      document.removeEventListener("scroll", scheduleUpdate, { capture: true });
       window.removeEventListener("resize", scheduleUpdate);
       resizeObserver?.disconnect();
     };
@@ -161,7 +167,7 @@ export function useArticleOutline(headings: ArticleHeading[]) {
   }, [clearCloseTimer, clearScrollLock]);
 
   const jumpToHeading = useCallback((id: string, focusTarget: boolean) => {
-    const target = document.getElementById(id);
+    const target = headingElement(id);
     if (!target) return;
 
     clearScrollLock();
@@ -180,13 +186,13 @@ export function useArticleOutline(headings: ArticleHeading[]) {
     }
 
     const release = () => {
-      window.removeEventListener("scrollend", release);
+      document.removeEventListener("scrollend", release, { capture: true });
       window.removeEventListener("wheel", release);
       window.removeEventListener("touchstart", release);
       clearScrollLock();
     };
 
-    window.addEventListener("scrollend", release, { once: true });
+    document.addEventListener("scrollend", release, { once: true, capture: true });
     window.addEventListener("wheel", release, { once: true, passive: true });
     window.addEventListener("touchstart", release, { once: true, passive: true });
     lockTimerRef.current = window.setTimeout(release, reducedMotion ? 80 : 750);

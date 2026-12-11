@@ -34,7 +34,11 @@ export const POST = defineRoute({
   let objectKey: string;
   if (input.purpose === "asset") {
     objectKey = assetKey(input.sha256);
-    if (await headObject(objectKey)) return Response.json({ objectKey, exists: true }, { headers: { "Cache-Control": "no-store" } });
+    // Verified before, or uploaded by another save that hasn't committed yet (its pending row already
+    // exists). Never queue a verified image: nothing would claim it, so cleanup would delete it.
+    if ((await workspaceRepository.knownAssets([input.sha256])).size || await headObject(objectKey)) {
+      return Response.json({ objectKey, exists: true }, { headers: { "Cache-Control": "no-store" } });
+    }
   } else {
     objectKey = newUploadKey(item.kind, item.id, uploadPurposes[input.purpose].field);
   }

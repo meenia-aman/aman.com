@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ItemView } from "@/components/workspace/item-view";
+import { isAdmin } from "@/auth";
 import { requireAdmin } from "@/lib/admin";
 import type { ItemJson } from "@/lib/workspace";
 import { itemMetadata } from "@/lib/workspace-storage";
@@ -12,6 +13,8 @@ async function findItem(id: string) {
 }
 
 export async function generateMetadata({ params }: PageProps<"/admin/notes/[id]">): Promise<Metadata> {
+  // Metadata can render before the page's redirect, so never read a private title without a session.
+  if (!(await isAdmin())) return { title: "Notes" };
   const item = await findItem((await params).id);
   return { title: item?.title ?? "Not found" };
 }

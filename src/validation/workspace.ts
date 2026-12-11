@@ -91,3 +91,10 @@ export const workspaceSearchSchema = z.string().nullable().transform((query) => 
 
 export const folderPatchRequest = z.object({ params: workspaceIdParams, body: updateFolderSchema });
 export const itemPatchRequest = z.object({ params: workspaceIdParams, body: updateItemSchema });
+
+/** PUT /api/admin/storage/relay: an upload sent through the app, described by its headers. */
+export const relayRequest = z.object({
+  key: z.string().min(1).max(200),
+  contentType: z.string().trim().toLowerCase().max(127),
+  byteSize: z.coerce.number().int().nonnegative(),
+});

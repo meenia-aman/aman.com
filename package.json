@@ -20,7 +20,8 @@
     "db:create-admin": "tsx scripts/create-admin.ts",
     "r2:check": "tsx --conditions=react-server scripts/check-r2.ts",
     "media:backfill": "tsx --conditions=react-server scripts/migrate-media-to-r2.ts",
-    "r2:cleanup": "tsx --conditions=react-server scripts/drain-r2-cleanup.ts"
+    "r2:cleanup": "tsx --conditions=react-server scripts/drain-r2-cleanup.ts",
+    "agent": "tsx --conditions=react-server scripts/agent.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",
