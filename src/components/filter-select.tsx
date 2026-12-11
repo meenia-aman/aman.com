@@ -19,11 +19,18 @@ export function FilterSelect({ name, label, menuLabel, options, defaultValue = "
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const openMethod = useRef<"pointer" | "keyboard">("pointer");
   const listId = useId();
   const selected = options.find((option) => option.value === value) ?? options[0];
 
   useEffect(() => {
     if (!open) return;
+    if (openMethod.current === "keyboard") {
+      menu.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
+    } else {
+      menu.current?.focus({ preventScroll: true });
+    }
+
     function onPointerDown(event: PointerEvent) {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
@@ -47,10 +54,10 @@ export function FilterSelect({ name, label, menuLabel, options, defaultValue = "
     };
   }, [open]);
 
-  function choose(next: string) {
+  function choose(next: string, restoreFocus = false) {
     setValue(next);
     setOpen(false);
-    trigger.current?.focus({ preventScroll: true });
+    if (restoreFocus) trigger.current?.focus({ preventScroll: true });
   }
 
   function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -63,6 +70,7 @@ export function FilterSelect({ name, label, menuLabel, options, defaultValue = "
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = items.length - 1;
     else if (event.key === "Enter" || event.key === " ") {
+      if (index < 0) return;
       event.preventDefault();
       items[index]?.click();
       return;
@@ -91,10 +99,14 @@ export function FilterSelect({ name, label, menuLabel, options, defaultValue = "
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listId}
-        onClick={() => setOpen((isOpen) => !isOpen)}
+        onClick={(event) => {
+          openMethod.current = event.detail === 0 ? "keyboard" : "pointer";
+          setOpen((isOpen) => !isOpen);
+        }}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
+            openMethod.current = "keyboard";
             setOpen(true);
           }
         }}
@@ -105,6 +117,7 @@ export function FilterSelect({ name, label, menuLabel, options, defaultValue = "
       {open && (
         <div
           ref={menu}
+          tabIndex={-1}
           id={listId}
           className="filter-select-menu"
           role="listbox"
@@ -119,8 +132,7 @@ export function FilterSelect({ name, label, menuLabel, options, defaultValue = "
               role="option"
               aria-selected={option.value === value}
               className="filter-select-option"
-              autoFocus={option.value === selected?.value}
-              onClick={() => choose(option.value)}
+              onClick={(event) => choose(option.value, event.detail === 0)}
             >
               <span className="filter-select-option-label">{option.label}</span>
               {option.value === value && <Check size={14} className="filter-select-check" aria-hidden />}

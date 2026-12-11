@@ -19,7 +19,7 @@ export function CommandMenu() {
   return (
     <>
       <Button ref={trigger} type="button" variant="outline" className="search-trigger" aria-label="Search site" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K" onClick={show}>
-        <Search aria-hidden /> <span>Search</span> <kbd>⌘ K</kbd>
+        <Search size={18} strokeWidth={2.1} aria-hidden /> <span>Search</span> <kbd>⌘ K</kbd>
       </Button>
       <dialog ref={dialog} className="command-dialog" aria-labelledby="command-title" onClick={(event) => {
         if (event.target === event.currentTarget) dialog.current?.close();

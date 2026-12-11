@@ -5,14 +5,16 @@ import { Check, ChevronDown, Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useColorTheme } from "@/hooks/use-color-theme";
 
-const themeOptions = [
+export const themeOptions = [
   { value: "system", label: "System", icon: Monitor },
   { value: "light", label: "Light", icon: Sun },
   { value: "dark", label: "Dark", icon: Moon },
 ] as const;
 
+export type ThemeValue = (typeof themeOptions)[number]["value"];
+
 export function Theme({ children }: { children: ReactNode }) {
-  return <ThemeProvider attribute="data-theme" defaultTheme="system" enableSystem disableTransitionOnChange>{children}</ThemeProvider>;
+  return <ThemeProvider attribute="data-theme" defaultTheme="light" enableSystem disableTransitionOnChange>{children}</ThemeProvider>;
 }
 
 export function ThemeSelect() {
@@ -21,12 +23,17 @@ export function ThemeSelect() {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const current = themeOptions.find((option) => option.value === value) ?? themeOptions[0];
+  const openMethod = useRef<"pointer" | "keyboard">("pointer");
+  const current = themeOptions.find((option) => option.value === value) ?? themeOptions[1];
   const CurrentIcon = current.icon;
 
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+    if (openMethod.current === "keyboard") {
+      menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+    } else {
+      menu.current?.focus({ preventScroll: true });
+    }
 
     function onPointerDown(event: PointerEvent) {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
@@ -51,10 +58,10 @@ export function ThemeSelect() {
     };
   }, [open]);
 
-  function choose(theme: (typeof themeOptions)[number]["value"]) {
+  function choose(theme: ThemeValue, restoreFocus = false) {
     setTheme(theme);
     setOpen(false);
-    trigger.current?.focus({ preventScroll: true });
+    if (restoreFocus) trigger.current?.focus({ preventScroll: true });
   }
 
   function onMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -62,8 +69,8 @@ export function ThemeSelect() {
     if (!items.length) return;
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
     let next = index;
-    if (event.key === "ArrowDown") next = (index + 1) % items.length;
-    else if (event.key === "ArrowUp") next = (index - 1 + items.length) % items.length;
+    if (event.key === "ArrowDown") next = index < 0 ? 0 : (index + 1) % items.length;
+    else if (event.key === "ArrowUp") next = index < 0 ? items.length - 1 : (index - 1 + items.length) % items.length;
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = items.length - 1;
     else return;
@@ -83,10 +90,14 @@ export function ThemeSelect() {
         aria-haspopup="menu"
         aria-expanded={open}
         title="Color theme"
-        onClick={() => setOpen((isOpen) => !isOpen)}
+        onClick={(event) => {
+          openMethod.current = event.detail === 0 ? "keyboard" : "pointer";
+          setOpen((isOpen) => !isOpen);
+        }}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
+            openMethod.current = "keyboard";
             setOpen(true);
           }
         }}
@@ -95,7 +106,14 @@ export function ThemeSelect() {
         <ChevronDown size={11} className="theme-chevron" aria-hidden />
       </button>
       {open && (
-        <div ref={menu} className="theme-popover" role="menu" aria-label="Color theme" onKeyDown={onMenuKeyDown}>
+        <div
+          ref={menu}
+          tabIndex={-1}
+          className="theme-popover"
+          role="menu"
+          aria-label="Color theme"
+          onKeyDown={onMenuKeyDown}
+        >
           <p className="theme-popover-label" aria-hidden>Appearance</p>
           {themeOptions.map(({ value: optionValue, label, icon: Icon }) => (
             <button
@@ -104,7 +122,7 @@ export function ThemeSelect() {
               role="menuitemradio"
               aria-checked={optionValue === value}
               className="theme-option"
-              onClick={() => choose(optionValue)}
+              onClick={(event) => choose(optionValue, event.detail === 0)}
             >
               <Icon size={15} aria-hidden />
               <span>{label}</span>

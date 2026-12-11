@@ -8,7 +8,7 @@ export const GET = defineRoute({
   read: (request) => new URL(request.url).searchParams.get("q"),
 }, async (_request, query) => {
   const words = query.split(/\s+/).filter(Boolean);
-  const published = await getPublished();
+  const published = (await getPublished()).filter((entry) => entry.kind !== "contribution");
   const results = published.flatMap((entry) => {
     const title = entry.title.toLowerCase();
     const searchable = [title, entry.summary, entry.label, entry.tags.join(" "), entry.articleCategory, entry.technologies.join(" "), categories[entry.kind].label].join(" ").toLowerCase();
