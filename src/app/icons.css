@@ -6,8 +6,8 @@
   --icon-rose: #c0395c;
   --icon-green: #1a7c46;
   --icon-filled-button: #ffd594;
-  --brand-lightness-min: .42;
-  --brand-lightness-max: .55;
+  --brand-lightness-min: 0.42;
+  --brand-lightness-max: 0.55;
 }
 
 [data-theme="dark"] {
@@ -18,31 +18,80 @@
   --icon-rose: #ff819f;
   --icon-green: #76df9a;
   --icon-filled-button: #6c380c;
-  --brand-lightness-min: .71;
-  --brand-lightness-max: .79;
+  --brand-lightness-min: 0.71;
+  --brand-lightness-max: 0.79;
 }
 
-svg.lucide { color: var(--glyph-color, var(--icon-blue)); }
-svg.lucide:is(.lucide-code-xml, .lucide-braces, .lucide-layers, .lucide-moon, .lucide-monitor, .lucide-pencil, .lucide-file-pen-line, .lucide-git-branch, .lucide-router) {
+svg.lucide {
+  color: var(--glyph-color, var(--icon-blue));
+}
+svg.lucide:is(
+    .lucide-code-xml,
+    .lucide-braces,
+    .lucide-layers,
+    .lucide-moon,
+    .lucide-monitor,
+    .lucide-pencil,
+    .lucide-file-pen-line,
+    .lucide-git-branch,
+    .lucide-router
+  ) {
   --glyph-color: var(--icon-violet);
 }
-svg.lucide:is(.lucide-cable, .lucide-database, .lucide-waypoints, .lucide-git-fork, .lucide-cloud, .lucide-image-plus) {
+svg.lucide:is(
+    .lucide-cable,
+    .lucide-database,
+    .lucide-waypoints,
+    .lucide-git-fork,
+    .lucide-cloud,
+    .lucide-image-plus
+  ) {
   --glyph-color: var(--icon-teal);
 }
-svg.lucide:is(.lucide-book-open, .lucide-sun, .lucide-clock-3, .lucide-calendar-days, .lucide-folder-open, .lucide-lock-keyhole, .lucide-key-round, .lucide-rss, .lucide-terminal) {
+svg.lucide:is(
+    .lucide-book-open,
+    .lucide-sun,
+    .lucide-clock-3,
+    .lucide-calendar-days,
+    .lucide-folder-open,
+    .lucide-lock-keyhole,
+    .lucide-key-round,
+    .lucide-rss,
+    .lucide-terminal
+  ) {
   --glyph-color: var(--icon-amber);
 }
-svg.lucide:is(.lucide-trash-2, .lucide-x, .lucide-map-pin, .lucide-mail, .lucide-message-square, .lucide-play) {
+svg.lucide:is(
+    .lucide-trash-2,
+    .lucide-x,
+    .lucide-map-pin,
+    .lucide-mail,
+    .lucide-message-square,
+    .lucide-play
+  ) {
   --glyph-color: var(--icon-rose);
 }
-svg.lucide:is(.lucide-plus, .lucide-save, .lucide-check, .lucide-download, .lucide-eye) {
+svg.lucide:is(
+    .lucide-plus,
+    .lucide-save,
+    .lucide-check,
+    .lucide-download,
+    .lucide-eye
+  ) {
   --glyph-color: var(--icon-green);
 }
 
-.brand-mark svg.lucide { --glyph-color: #ffc37c; }
-.button-primary svg.lucide { --glyph-color: var(--icon-filled-button); }
+.brand-mark svg.lucide {
+  --glyph-color: #ffc37c;
+}
+.button-primary svg.lucide {
+  --glyph-color: var(--icon-filled-button);
+}
 
 .brand-icon {
   color: var(--brand-color);
-  color: oklch(from var(--brand-color) clamp(var(--brand-lightness-min), l, var(--brand-lightness-max)) c h);
+  color: oklch(
+    from var(--brand-color)
+      clamp(var(--brand-lightness-min), l, var(--brand-lightness-max)) c h
+  );
 }
