@@ -1,8 +1,13 @@
-import { ArrowRight, ArrowUpRight, BookOpen, Braces, Code2, Layers3, MessageSquare, Terminal, Waypoints } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BookOpen, Braces, Code2, Layers3, Maximize2, MessageSquare, Terminal, Waypoints } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { entryPath, formatDate } from "@/lib/content-model";
 import type { EntrySummary } from "@/lib/queries";
+import { siteUrl } from "@/lib/site";
+import { Stage, Tags } from "./entry-meta";
+import { ProjectMobileShowcase, type ProjectPeekItem } from "./project-mobile-showcase";
+
+export { Stage, Tags };
 
 const projectIcons = { code: Code2, webhook: Waypoints, messages: MessageSquare, terminal: Terminal, layers: Layers3, none: Braces };
 const videoAnalyzerImage = { src: "/video-analyzer-preview.webp", width: 1672, height: 941 };
@@ -16,18 +21,8 @@ const projectPreviews = new Map([
   ["bookify", { src: "/bookify-preview.webp", width: 480, height: 273 }],
 ]);
 
-export function Tags({ tags }: { tags: string[] }) {
-  if (!tags.length) return null;
-  return <ul className="tags" aria-label="Topics">{tags.map((tag) => <li key={tag}>{tag}</li>)}</ul>;
-}
-
 export function TextLink({ href, children }: { href: string; children: React.ReactNode }) {
   return <Link href={href} className="text-link">{children}<ArrowRight size={16} aria-hidden /></Link>;
-}
-
-export function Stage({ text }: { text: string }) {
-  if (!text) return null;
-  return <span className="stage"><span aria-hidden />{text}</span>;
 }
 
 export function VideoAnalyzerPreview() {
@@ -61,6 +56,17 @@ function ProjectCard({ entry, peek = false }: { entry: EntrySummary; peek?: bool
           </span>
         </div>
       )}
+      {peek && (
+        <button
+          type="button"
+          className="project-quick-peek-btn"
+          data-quick-peek={entry.slug}
+          aria-label={`Quick peek ${entry.title}`}
+        >
+          <Maximize2 size={13} aria-hidden />
+          <span>Quick peek</span>
+        </button>
+      )}
       <div className="project-thumbnail" aria-hidden>
         {preview ? <Image {...preview} alt="" unoptimized /> : <Icon strokeWidth={1.5} />}
       </div>
@@ -76,26 +82,28 @@ function ProjectCard({ entry, peek = false }: { entry: EntrySummary; peek?: bool
 }
 
 export function ProjectCards({ entries, peek = false }: { entries: EntrySummary[]; peek?: boolean }) {
-  return (
-    <div className={peek ? "project-cards project-cards-peek" : "project-cards"}>
-      {entries.map((entry) => <ProjectCard key={entry.id} entry={entry} peek={peek} />)}
-    </div>
-  );
-}
+  const cards = entries.map((entry) => <ProjectCard key={entry.id} entry={entry} peek={peek} />);
+  if (!peek) {
+    return <div className="project-cards">{cards}</div>;
+  }
 
-export function RepositoryCard({ entry }: { entry: EntrySummary }) {
-  const Icon = projectIcons[entry.visual];
+  const items: ProjectPeekItem[] = entries.map((entry) => ({
+    id: entry.id,
+    slug: entry.slug,
+    href: entryPath(entry),
+    title: entry.title,
+    summary: entry.summary,
+    label: entry.label,
+    period: entry.period,
+    tags: entry.tags,
+    links: entry.links,
+    preview: projectPreviews.get(entry.slug),
+  }));
+
   return (
-    <article className="project-card">
-      <div className="project-card-top">
-        <span className="project-icon"><Icon size={20} strokeWidth={1.8} aria-hidden /></span>
-        <Stage text={entry.label} />
-        <ArrowUpRight size={18} className="project-arrow" aria-hidden />
-      </div>
-      <h3><Link className="card-link" href={entryPath(entry)}>{entry.title}</Link></h3>
-      <p>{entry.summary}</p>
-      <Tags tags={entry.tags} />
-    </article>
+    <ProjectMobileShowcase items={items} siteOrigin={siteUrl().origin}>
+      {cards}
+    </ProjectMobileShowcase>
   );
 }
 

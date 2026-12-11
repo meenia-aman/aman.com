@@ -1,21 +1,16 @@
-import { ArrowUpRight, Mail, Rss, Terminal } from "lucide-react";
+import { ArrowUpRight, Mail, MapPin, Rss } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import type { ContentLink, Profile } from "@/lib/content-model";
-import { siteUrl } from "@/lib/site";
-import { ContentAnchor } from "./content-anchor";
+import { navLinks, siteUrl } from "@/lib/site";
+import { BackToTop } from "./back-to-top";
+import { Brand } from "./brand";
+import { ContentAnchor, newTabHintId } from "./content-anchor";
 import { ThemeSelect } from "./theme";
-import { SiteNav } from "./site-nav";
+import { SiteNav, MobileNav } from "./site-nav";
 import { CommandMenu } from "./command-menu";
 
-export function Brand({ name }: { name: string }) {
-  return (
-    <Link href="/" className="brand">
-      <span className="brand-mark"><Terminal size={17} strokeWidth={2.3} aria-hidden /></span>
-      <span>{name}</span>
-    </Link>
-  );
-}
+export { Brand };
 
 export function SiteHeader({ name }: { name: string }) {
   return (
@@ -23,7 +18,7 @@ export function SiteHeader({ name }: { name: string }) {
       <div className="site-width header-inner">
         <Brand name={name} />
         <SiteNav />
-        <div className="header-actions"><CommandMenu /><ThemeSelect /></div>
+        <div className="header-actions"><CommandMenu /><ThemeSelect /><MobileNav name={name} /></div>
       </div>
     </header>
   );
@@ -49,19 +44,27 @@ const linkIcons = new Map(Object.entries({
   RSS: <Rss size={16} aria-hidden />,
 }));
 
-export function SocialLinks({ links }: { links: ContentLink[] }) {
+function resolveSocialIcon(label: string, url: string) {
+  if (label === "Email" && /^mailto:[^?@]+@gmail\.com(?:\?|$)/i.test(url)) return gmailIcon;
+  return linkIcons.get(label);
+}
+
+export function SocialLinks({ links, labelled = true, iconOnly = false }: { links: ContentLink[]; labelled?: boolean; iconOnly?: boolean }) {
   const origin = siteUrl().origin;
   return (
-    <ul className="social-links" aria-label="Profiles and contact">
+    <ul className={iconOnly ? "footer-social-icons" : "social-links"} aria-label={labelled ? "Profiles and contact" : undefined}>
       {links.map(({ label, url }, i) => {
-        const icon = label === "Email" && /^mailto:[^?@]+@gmail\.com(?:\?|$)/i.test(url)
-          ? gmailIcon
-          : linkIcons.get(label);
+        const icon = resolveSocialIcon(label, url) ?? <ArrowUpRight size={16} aria-hidden />;
 
         return (
           <li key={`${label}-${url}-${i}`}>
-            <ContentAnchor href={url} siteOrigin={origin}>
-              {icon ?? <ArrowUpRight size={16} aria-hidden />}{label}
+            <ContentAnchor
+              href={url}
+              siteOrigin={origin}
+              aria-label={iconOnly ? label : undefined}
+              data-label={iconOnly ? label : undefined}
+            >
+              {icon}{!iconOnly && label}
             </ContentAnchor>
           </li>
         );
@@ -71,14 +74,65 @@ export function SocialLinks({ links }: { links: ContentLink[] }) {
 }
 
 export function SiteFooter({ profile }: { profile: Profile }) {
+  const origin = siteUrl().origin;
+  const emailLink = profile.links.find((item) => item.url.startsWith("mailto:") || item.label === "Email");
+
   return (
-    <footer className="site-width site-footer">
-      <span>© {new Date().getUTCFullYear()} {profile.name}</span>
-      <nav aria-label="Footer">
-        <Link href="/open-source">Open source</Link>
-        <a href="/feed.xml"><Rss size={14} aria-hidden /> RSS</a>
-        <Link href="/admin">Admin</Link>
-      </nav>
+    <footer className="site-footer">
+      <div className="site-width">
+        <div className="site-footer-grid">
+          <div className="site-footer-brand">
+            <div className="site-footer-brand-row">
+              <Brand name={profile.name} />
+              {profile.role && <span className="site-footer-role">{profile.role}</span>}
+            </div>
+            {profile.intro && <p className="site-footer-intro">{profile.intro}</p>}
+            {profile.links.length > 0 && (
+              <nav aria-label="Profiles and contact">
+                <SocialLinks links={profile.links} labelled={false} iconOnly />
+              </nav>
+            )}
+          </div>
+
+          <nav className="site-footer-col" aria-labelledby="footer-explore-heading">
+            <h2 id="footer-explore-heading" className="site-footer-kicker">Explore</h2>
+            <ul className="site-footer-nav-grid">
+              {navLinks.map(({ href, label }) => (
+                <li key={href}><Link href={href}>{label}</Link></li>
+              ))}
+            </ul>
+          </nav>
+
+          <div className="site-footer-col">
+            <h2 className="site-footer-kicker">More</h2>
+            <ul className="site-footer-link-list">
+              <li>
+                <a href="/Aman-Meenia-Resume.pdf" target="_blank" rel="noopener noreferrer" aria-describedby={newTabHintId}>
+                  Resume PDF<ArrowUpRight size={13} aria-hidden />
+                </a>
+              </li>
+              {emailLink && (
+                <li>
+                  <ContentAnchor href={emailLink.url} siteOrigin={origin}>Get in touch</ContentAnchor>
+                </li>
+              )}
+              <li><Link href="/admin">Admin</Link></li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="site-footer-bottom">
+          <div className="site-footer-meta">
+            <span>© {new Date().getUTCFullYear()} {profile.name}</span>
+            {profile.location && (
+              <span className="site-footer-location">
+                <MapPin size={13} aria-hidden />{profile.location}
+              </span>
+            )}
+          </div>
+          <BackToTop />
+        </div>
+      </div>
     </footer>
   );
 }

@@ -63,6 +63,8 @@ export function EntryEditor({
     importFromNote,
   } = useEntryEditor(entry, initialMedia, startArticle);
 
+  const kindOptions = entry?.kind === "contribution" ? [...editableKinds, "contribution" as const] : editableKinds;
+
   return (
     <form className="editing-form" action={action} aria-busy={pending}>
       {values.kind !== "project" && (
@@ -93,7 +95,7 @@ export function EntryEditor({
         ) : (
           <Field name="kind" label="Content type" error={errors?.kind}>
             <select {...field("kind")}>
-              {editableKinds.map((kind) => (
+              {kindOptions.map((kind) => (
                 <option key={kind} value={kind}>
                   {categories[kind].label}
                 </option>
